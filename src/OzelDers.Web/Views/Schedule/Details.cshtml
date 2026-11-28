@@ -275,15 +275,15 @@
     }
 </section>
 
-<!-- Tam Ödeme (Tahsilat) ve Kalan Borç Kartı (FR-071, FR-072, FR-075, FR-082, BR-06, BR-07) -->
+<!-- Tam / Kısmi Ödeme (Tahsilat) ve Kalan Borç Kartı (FR-071..FR-075, FR-082, BR-06, BR-07) -->
 <section class="odys-card p-4 mb-4" aria-label="Ders Tahsilatı ve Kalan Borç">
     <div class="d-flex flex-column flex-lg-row justify-content-between align-items-start align-items-lg-center gap-3 mb-3">
         <div>
             <div class="d-flex align-items-center gap-1">
                 <h2 class="h5 fw-bold mb-0">Ders Ücret Tahsilatı ve Borç Durumu</h2>
                 @await Html.PartialAsync("_InfoPopover", new KeyValuePair<string, string>(
-                    "Ders tahsilatı ve borç takibi",
-                    "Öğretmen dersin yoklamasını tamamlayıp ödemeyi daha sonra da kaydedebilir (FR-082). Tam ödeme kaydedildiğinde bu dersin açık tahakkuk borcu 0,00 ₺ olur."))
+                    "Ders tahsilatı ve kısmi/toplu ödeme",
+                    "Öğretmen bu dersin açık borcunun tamamını tek seferde veya kısmi tutarlar halinde tahsil edebilir (FR-073). Birden fazla dersi tek ödemeyle kapatmak için Toplu Tahsilat ekranını kullanabilirsiniz (FR-074)."))
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2 small text-muted mt-1">
                 <span>Tahakkuk: <strong>@(Model.HasActiveCharge ? $"{Model.AccruedChargeAmount.GetValueOrDefault():N2} ₺" : "0,00 ₺")</strong></span>
@@ -295,6 +295,13 @@
                 <span class="badge rounded-pill @Model.PaymentStatusBadgeCssClass">@Model.PaymentStatusBadgeText</span>
             </div>
         </div>
+
+        <a class="btn btn-outline-primary btn-sm odys-touch-target px-3 fw-semibold"
+           asp-controller="Schedule"
+           asp-action="StudentBatchPayment"
+           asp-route-studentId="@Model.StudentId">
+            @Model.StudentFullName — Toplu Tahsilat
+        </a>
     </div>
 
     @if (!Model.HasActiveCharge)
@@ -314,7 +321,19 @@
             <input type="hidden" name="ReturnToDetails" value="true" />
             <input type="hidden" name="ReturnDate" value="@Model.WeekStartDate.ToString("yyyy-MM-dd")" />
 
-            <div class="col-12 col-md-4">
+            <div class="col-12 col-md-3">
+                <label for="PaymentAmountInput" class="form-label small fw-semibold">Tahsilat Tutarı (₺)</label>
+                <input type="number"
+                       id="PaymentAmountInput"
+                       name="Amount"
+                       step="0.01"
+                       min="0.01"
+                       max="@Model.RemainingBalance.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
+                       value="@Model.RemainingBalance.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
+                       class="form-control odys-touch-target fw-semibold" />
+            </div>
+
+            <div class="col-12 col-md-3">
                 <label for="PaymentMethod" class="form-label small fw-semibold">Ödeme Yöntemi</label>
                 <select id="PaymentMethod"
                         name="Method"
@@ -326,19 +345,19 @@
                 </select>
             </div>
 
-            <div class="col-12 col-md-5">
+            <div class="col-12 col-md-3">
                 <label for="PaymentNote" class="form-label small fw-semibold">Tahsilat Notu (İsteğe Bağlı)</label>
                 <input type="text"
                        id="PaymentNote"
                        name="Note"
                        maxlength="500"
                        class="form-control odys-touch-target"
-                       placeholder="Örn: Ders sonunda nakit alındı / EFT dekontu..." />
+                       placeholder="Örn: Kısmi / Tam tahsilat..." />
             </div>
 
             <div class="col-12 col-md-3 d-grid">
                 <button type="submit" class="btn btn-success odys-touch-target fw-semibold">
-                    ✓ Tam Ödeme Kaydet (@Model.RemainingBalance.ToString("N2") ₺)
+                    ✓ Tahsilatı Kaydet
                 </button>
             </div>
         </form>

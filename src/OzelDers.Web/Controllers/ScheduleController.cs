@@ -499,4 +499,61 @@ public class ScheduleController : Controller
             nameof(Index),
             model.ReturnDate.HasValue ? new { date = model.ReturnDate.Value.ToString("yyyy-MM-dd") } : null);
     }
+
+    [HttpGet]
+    public async Task<IActionResult> StudentBatchPayment(
+        int studentId,
+        CancellationToken cancellationToken = default)
+    {
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var viewModel = await _paymentService.PrepareStudentBatchPaymentViewModelAsync(
+            teacherId,
+            studentId,
+            existingModel: null,
+            cancellationToken);
+
+        if (viewModel is null)
+        {
+            return NotFound();
+        }
+
+        return View(viewModel);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> StudentBatchPayment(
+        StudentBatchPaymentViewModel model,
+        CancellationToken cancellationToken = default)
+    {
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var result = await _paymentService.RecordStudentBatchPaymentAsync(
+            teacherId,
+            model,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            foreach (var error in result.Errors)
+            {
+                ModelState.AddModelError(string.Empty, error);
+            }
+
+            var populated = await _paymentService.PrepareStudentBatchPaymentViewModelAsync(
+                teacherId,
+                model.StudentId,
+                model,
+                cancellationToken);
+
+            if (populated is null)
+            {
+                return NotFound();
+            }
+
+            return View(populated);
+        }
+
+        TempData["SuccessMessage"] = result.InfoMessage;
+        return RedirectToAction("Details", "Students", new { id = model.StudentId });
+    }
 }
