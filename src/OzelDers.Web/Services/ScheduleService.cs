@@ -69,6 +69,8 @@ public class ScheduleService : IScheduleService
         var rawLessons = await _dbContext.Lessons
             .AsNoTracking()
             .Include(l => l.Charge)
+            .ThenInclude(c => c!.PaymentAllocations)
+            .ThenInclude(pa => pa.Payment)
             .Include(l => l.StudentSubject)
             .ThenInclude(ss => ss!.Student)
             .Include(l => l.StudentSubject)
@@ -154,6 +156,8 @@ public class ScheduleService : IScheduleService
         var lesson = await _dbContext.Lessons
             .AsNoTracking()
             .Include(l => l.Charge)
+            .ThenInclude(c => c!.PaymentAllocations)
+            .ThenInclude(pa => pa.Payment)
             .Include(l => l.StudentSubject)
             .ThenInclude(ss => ss!.Student)
             .Include(l => l.StudentSubject)
@@ -182,6 +186,8 @@ public class ScheduleService : IScheduleService
         var relatedRawLessons = await _dbContext.Lessons
             .AsNoTracking()
             .Include(l => l.Charge)
+            .ThenInclude(c => c!.PaymentAllocations)
+            .ThenInclude(pa => pa.Payment)
             .Include(l => l.StudentSubject)
             .ThenInclude(ss => ss!.Student)
             .Include(l => l.StudentSubject)
@@ -205,6 +211,26 @@ public class ScheduleService : IScheduleService
             lesson.Status != LessonStatus.Completed &&
             lesson.AttendanceStatus == LessonAttendanceStatus.Pending &&
             endUtc <= utcNow;
+
+        var paidAmount = lesson.Charge?.PaymentAllocations
+            .Where(pa => pa.Payment is not null && !pa.Payment.VoidedAtUtc.HasValue)
+            .Sum(pa => pa.Amount) ?? 0m;
+
+        var paymentItems = lesson.Charge?.PaymentAllocations
+            .Where(pa => pa.Payment is not null)
+            .OrderByDescending(pa => pa.Payment!.ReceivedAtUtc)
+            .Select(pa => new LessonPaymentHistoryItemViewModel
+            {
+                PaymentId = pa.PaymentId,
+                AllocationId = pa.Id,
+                AllocatedAmount = pa.Amount,
+                TotalPaymentAmount = pa.Payment!.Amount,
+                ReceivedAtUtc = pa.Payment.ReceivedAtUtc,
+                Method = pa.Payment.Method,
+                Note = pa.Payment.Note,
+                IsVoided = pa.Payment.VoidedAtUtc.HasValue
+            })
+            .ToList() ?? new List<LessonPaymentHistoryItemViewModel>();
 
         return new LessonDetailsViewModel
         {
@@ -235,9 +261,11 @@ public class ScheduleService : IScheduleService
             FeeDecisionReason = lesson.FeeDecisionReason,
             ChargeId = lesson.Charge?.Id,
             AccruedChargeAmount = lesson.Charge?.Amount,
+            PaidAmount = paidAmount,
             ChargeState = lesson.Charge?.State,
             ChargeAccruedAtUtc = lesson.Charge?.AccruedAtUtc,
             ChargeReason = lesson.Charge?.Reason,
+            PaymentAllocations = paymentItems,
             IsPendingAttendanceVerification = isPendingAttendance,
             Notes = lesson.Notes,
             CreatedAtUtc = lesson.CreatedAtUtc,
@@ -418,6 +446,8 @@ public class ScheduleService : IScheduleService
         var lesson = await _dbContext.Lessons
             .AsNoTracking()
             .Include(l => l.Charge)
+            .ThenInclude(c => c!.PaymentAllocations)
+            .ThenInclude(pa => pa.Payment)
             .Include(l => l.StudentSubject)
             .ThenInclude(ss => ss!.Student)
             .Include(l => l.StudentSubject)
@@ -755,6 +785,8 @@ public class ScheduleService : IScheduleService
         var lesson = await _dbContext.Lessons
             .AsNoTracking()
             .Include(l => l.Charge)
+            .ThenInclude(c => c!.PaymentAllocations)
+            .ThenInclude(pa => pa.Payment)
             .Include(l => l.StudentSubject)
             .ThenInclude(ss => ss!.Student)
             .Include(l => l.StudentSubject)
@@ -1436,6 +1468,10 @@ public class ScheduleService : IScheduleService
             l.AttendanceStatus == LessonAttendanceStatus.Pending &&
             endUtc <= utcNow;
 
+        var paidAmount = l.Charge?.PaymentAllocations
+            .Where(pa => pa.Payment is not null && !pa.Payment.VoidedAtUtc.HasValue)
+            .Sum(pa => pa.Amount) ?? 0m;
+
         return new ScheduleLessonCardViewModel
         {
             LessonId = l.Id,
@@ -1459,6 +1495,7 @@ public class ScheduleService : IScheduleService
             FeeDecisionReason = l.FeeDecisionReason,
             ChargeId = l.Charge?.Id,
             AccruedChargeAmount = l.Charge?.Amount,
+            PaidAmount = paidAmount,
             ChargeState = l.Charge?.State,
             ChargeAccruedAtUtc = l.Charge?.AccruedAtUtc,
             Notes = l.Notes,
@@ -1497,6 +1534,15 @@ public class ScheduleService : IScheduleService
                 }
 
                 return result;
+            }
+            catch (InvalidOperationException ex)
+            {
+                if (transaction is not null)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                }
+
+                return Fail(ex.Message);
             }
             catch (DbUpdateConcurrencyException)
             {
@@ -1596,6 +1642,20 @@ public class ScheduleService : IScheduleService
         }
         else if (existingCharge is not null)
         {
+            var hasActivePaidAllocations = await _dbContext.PaymentAllocations
+                .AnyAsync(
+                    pa => pa.LessonChargeId == existingCharge.Id &&
+                          pa.Payment != null &&
+                          !pa.Payment.VoidedAtUtc.HasValue &&
+                          pa.Amount > 0m,
+                    cancellationToken);
+
+            if (hasActivePaidAllocations)
+            {
+                throw new InvalidOperationException(
+                    "Bu ders tahakkuku için kaydedilmiş aktif ödeme (tahsilat) bulunmaktadır. Ücret kararını muaf (Waive) yapmadan önce ödeme kaydı düzeltilmelidir.");
+            }
+
             // Daha önce tahakkuk oluşmuş ancak öğretmen kararı Waive veya Pending olarak güncellediyse
             // denetim izini korumak için kaydı silmek yerine tutarını 0.00 TL ve durumunu Waived yap.
             existingCharge.Amount = 0m;

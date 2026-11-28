@@ -62,13 +62,50 @@ public class LessonDetailsViewModel
 
     public decimal? AccruedChargeAmount { get; init; }
 
+    public decimal PaidAmount { get; init; }
+
+    public decimal RemainingBalance =>
+        HasActiveCharge
+            ? Math.Max(0m, decimal.Round(AccruedChargeAmount.GetValueOrDefault() - PaidAmount, 2))
+            : 0m;
+
     public LessonChargeState? ChargeState { get; init; }
 
     public DateTime? ChargeAccruedAtUtc { get; init; }
 
     public string? ChargeReason { get; init; }
 
+    public IReadOnlyList<LessonPaymentHistoryItemViewModel> PaymentAllocations { get; init; } =
+        Array.Empty<LessonPaymentHistoryItemViewModel>();
+
     public bool HasActiveCharge => ChargeState == LessonChargeState.Active && AccruedChargeAmount.GetValueOrDefault() > 0m;
+
+    public LessonPaymentStatus PaymentStatus =>
+        !HasActiveCharge
+            ? LessonPaymentStatus.NotApplicable
+            : PaidAmount <= 0m
+                ? LessonPaymentStatus.Unpaid
+                : PaidAmount >= AccruedChargeAmount.GetValueOrDefault()
+                    ? LessonPaymentStatus.Paid
+                    : LessonPaymentStatus.PartiallyPaid;
+
+    public string PaymentStatusBadgeText =>
+        PaymentStatus switch
+        {
+            LessonPaymentStatus.Paid => "Tam Ödendi (Kalan: 0,00 ₺)",
+            LessonPaymentStatus.PartiallyPaid => $"Kısmen Ödendi (Kalan: {RemainingBalance:N2} ₺)",
+            LessonPaymentStatus.Unpaid => $"Ödenmedi (Kalan Borç: {RemainingBalance:N2} ₺)",
+            _ => "Ödeme Gerekmiyor"
+        };
+
+    public string PaymentStatusBadgeCssClass =>
+        PaymentStatus switch
+        {
+            LessonPaymentStatus.Paid => "bg-success-subtle text-success-emphasis",
+            LessonPaymentStatus.PartiallyPaid => "bg-info-subtle text-info-emphasis",
+            LessonPaymentStatus.Unpaid => "bg-warning-subtle text-warning-emphasis",
+            _ => "bg-light text-muted border"
+        };
 
     public string ChargeStatusBadgeText =>
         ChargeState switch

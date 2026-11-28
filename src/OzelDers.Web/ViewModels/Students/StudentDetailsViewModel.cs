@@ -55,6 +55,12 @@ public class StudentDetailsViewModel
 
     public decimal TotalEstimatedWeeklyFee { get; init; }
 
+    public decimal TotalAccruedAmount { get; init; }
+
+    public decimal TotalPaidAmount { get; init; }
+
+    public decimal RemainingBalance => Math.Max(0m, decimal.Round(TotalAccruedAmount - TotalPaidAmount, 2));
+
     public IReadOnlyList<StudentSubjectListItemViewModel> AssignedSubjects { get; init; } =
         Array.Empty<StudentSubjectListItemViewModel>();
 

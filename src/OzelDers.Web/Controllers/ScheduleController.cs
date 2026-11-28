@@ -9,13 +9,16 @@ namespace OzelDers.Web.Controllers;
 public class ScheduleController : Controller
 {
     private readonly IScheduleService _scheduleService;
+    private readonly IPaymentService _paymentService;
     private readonly ICurrentTeacherService _currentTeacherService;
 
     public ScheduleController(
         IScheduleService scheduleService,
+        IPaymentService paymentService,
         ICurrentTeacherService currentTeacherService)
     {
         _scheduleService = scheduleService;
+        _paymentService = paymentService;
         _currentTeacherService = currentTeacherService;
     }
 
@@ -358,7 +361,31 @@ public class ScheduleController : Controller
         }
         else
         {
-            TempData["SuccessMessage"] = result.InfoMessage;
+            var infoMessage = result.InfoMessage;
+
+            if (model.MarkFullPaymentReceived)
+            {
+                var paymentResult = await _paymentService.RecordFullLessonPaymentAsync(
+                    teacherId,
+                    new RecordFullLessonPaymentInputViewModel
+                    {
+                        LessonId = model.LessonId,
+                        Method = model.PaymentMethod,
+                        Note = model.AttendanceNote
+                    },
+                    cancellationToken);
+
+                if (paymentResult.Succeeded)
+                {
+                    infoMessage = $"{infoMessage} {paymentResult.InfoMessage}";
+                }
+                else
+                {
+                    TempData["ErrorMessage"] = paymentResult.Errors.FirstOrDefault();
+                }
+            }
+
+            TempData["SuccessMessage"] = infoMessage;
         }
 
         if (model.ReturnToPendingCenter)
@@ -430,6 +457,37 @@ public class ScheduleController : Controller
             return RedirectToAction(
                 nameof(PendingAttendance),
                 model.ReturnDate.HasValue ? new { date = model.ReturnDate.Value.ToString("yyyy-MM-dd") } : null);
+        }
+
+        if (model.ReturnToDetails)
+        {
+            return RedirectToAction(nameof(Details), new { id = model.LessonId });
+        }
+
+        return RedirectToAction(
+            nameof(Index),
+            model.ReturnDate.HasValue ? new { date = model.ReturnDate.Value.ToString("yyyy-MM-dd") } : null);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RecordFullPayment(
+        RecordFullLessonPaymentInputViewModel model,
+        CancellationToken cancellationToken = default)
+    {
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var result = await _paymentService.RecordFullLessonPaymentAsync(
+            teacherId,
+            model,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            TempData["ErrorMessage"] = result.Errors.FirstOrDefault() ?? "Tam ödeme kaydedilemedi.";
+        }
+        else
+        {
+            TempData["SuccessMessage"] = result.InfoMessage;
         }
 
         if (model.ReturnToDetails)

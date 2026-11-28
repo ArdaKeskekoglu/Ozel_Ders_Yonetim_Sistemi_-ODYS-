@@ -221,6 +221,14 @@
                                             @lesson.DurationMinutes dk • @lesson.SessionFeeSnapshot.ToString("N0") ₺
                                         </span>
                                     </div>
+                                    @if (lesson.HasActiveCharge)
+                                    {
+                                        <div class="mt-1 d-flex justify-content-end">
+                                            <span class="badge rounded-pill @lesson.PaymentStatusBadgeCssClass">
+                                                @lesson.PaymentStatusBadgeText
+                                            </span>
+                                        </div>
+                                    }
 
                                     @if (!string.IsNullOrWhiteSpace(lesson.Notes))
                                     {

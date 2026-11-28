@@ -20,6 +20,14 @@ public class RecordLessonAttendanceInputViewModel
     /// </summary>
     public LessonFeeDecision? FeeDecision { get; set; }
 
+    /// <summary>
+    /// Yoklama tamamlanırken aynı anda tam ödemenin alınıp alınmadığı (FR-071, FR-072, FR-082).
+    /// Varsayılan false ("Hiç ödeme alınmadı / Sonra kaydet").
+    /// </summary>
+    public bool MarkFullPaymentReceived { get; set; }
+
+    public PaymentMethod PaymentMethod { get; set; } = PaymentMethod.Cash;
+
     [StringLength(500, ErrorMessage = "Yoklama notu en fazla 500 karakter olabilir.")]
     public string? AttendanceNote { get; set; }
 

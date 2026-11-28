@@ -103,9 +103,12 @@
             <div class="p-3 rounded-3 bg-light border h-100">
                 <div class="small text-muted">Oturum Ücreti &amp; Tahakkuk</div>
                 <div class="h5 fw-bold text-primary mb-0">@Model.SessionFeeSnapshot.ToString("N2") ₺</div>
-                <div class="small text-muted mt-1">
-                    Snapshot: @Model.HourlyRateSnapshot.ToString("N2") ₺/sa •
+                <div class="small text-muted mt-1 d-flex flex-wrap gap-1 align-items-center">
                     <span class="badge rounded-pill @Model.ChargeStatusBadgeCssClass">@Model.ChargeStatusBadgeText</span>
+                    @if (Model.HasActiveCharge)
+                    {
+                        <span class="badge rounded-pill @Model.PaymentStatusBadgeCssClass">@Model.PaymentStatusBadgeText</span>
+                    }
                 </div>
             </div>
         </div>
@@ -268,6 +271,111 @@
                     </button>
                 </div>
             </form>
+        </div>
+    }
+</section>
+
+<!-- Tam Ödeme (Tahsilat) ve Kalan Borç Kartı (FR-071, FR-072, FR-075, FR-082, BR-06, BR-07) -->
+<section class="odys-card p-4 mb-4" aria-label="Ders Tahsilatı ve Kalan Borç">
+    <div class="d-flex flex-column flex-lg-row justify-content-between align-items-start align-items-lg-center gap-3 mb-3">
+        <div>
+            <div class="d-flex align-items-center gap-1">
+                <h2 class="h5 fw-bold mb-0">Ders Ücret Tahsilatı ve Borç Durumu</h2>
+                @await Html.PartialAsync("_InfoPopover", new KeyValuePair<string, string>(
+                    "Ders tahsilatı ve borç takibi",
+                    "Öğretmen dersin yoklamasını tamamlayıp ödemeyi daha sonra da kaydedebilir (FR-082). Tam ödeme kaydedildiğinde bu dersin açık tahakkuk borcu 0,00 ₺ olur."))
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2 small text-muted mt-1">
+                <span>Tahakkuk: <strong>@(Model.HasActiveCharge ? $"{Model.AccruedChargeAmount.GetValueOrDefault():N2} ₺" : "0,00 ₺")</strong></span>
+                <span>•</span>
+                <span>Tahsil Edilen: <strong class="text-success">@Model.PaidAmount.ToString("N2") ₺</strong></span>
+                <span>•</span>
+                <span>Kalan Borç: <strong class="@(Model.RemainingBalance > 0m ? "text-danger" : "text-success")">@Model.RemainingBalance.ToString("N2") ₺</strong></span>
+                <span>•</span>
+                <span class="badge rounded-pill @Model.PaymentStatusBadgeCssClass">@Model.PaymentStatusBadgeText</span>
+            </div>
+        </div>
+    </div>
+
+    @if (!Model.HasActiveCharge)
+    {
+        <div class="p-3 rounded-3 bg-light border text-muted small">
+            Bu ders oturumu için henüz aktif bir ücret tahakkuku oluşmadı (veya ders ücretinden muaf tutuldu). Öğrenci derse geldiğinde veya devamsızlıkta ücret alınmasına karar verildiğinde tahakkuk oluşur ve ödeme kaydedilebilir.
+        </div>
+    }
+    else if (Model.RemainingBalance > 0m)
+    {
+        <form asp-controller="Schedule"
+              asp-action="RecordFullPayment"
+              method="post"
+              class="row g-3 align-items-end p-3 rounded-3 bg-light border">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="LessonId" value="@Model.LessonId" />
+            <input type="hidden" name="ReturnToDetails" value="true" />
+            <input type="hidden" name="ReturnDate" value="@Model.WeekStartDate.ToString("yyyy-MM-dd")" />
+
+            <div class="col-12 col-md-4">
+                <label for="PaymentMethod" class="form-label small fw-semibold">Ödeme Yöntemi</label>
+                <select id="PaymentMethod"
+                        name="Method"
+                        class="form-select odys-touch-target">
+                    <option value="@PaymentMethod.Cash" selected>Nakit</option>
+                    <option value="@PaymentMethod.BankTransfer">Havale / EFT / FAST</option>
+                    <option value="@PaymentMethod.Card">Kart</option>
+                    <option value="@PaymentMethod.Other">Diğer</option>
+                </select>
+            </div>
+
+            <div class="col-12 col-md-5">
+                <label for="PaymentNote" class="form-label small fw-semibold">Tahsilat Notu (İsteğe Bağlı)</label>
+                <input type="text"
+                       id="PaymentNote"
+                       name="Note"
+                       maxlength="500"
+                       class="form-control odys-touch-target"
+                       placeholder="Örn: Ders sonunda nakit alındı / EFT dekontu..." />
+            </div>
+
+            <div class="col-12 col-md-3 d-grid">
+                <button type="submit" class="btn btn-success odys-touch-target fw-semibold">
+                    ✓ Tam Ödeme Kaydet (@Model.RemainingBalance.ToString("N2") ₺)
+                </button>
+            </div>
+        </form>
+    }
+    else
+    {
+        <div class="p-3 rounded-3 bg-success-subtle text-success-emphasis border border-success-subtle small fw-semibold">
+            ✓ Bu ders oturumunun ücreti (@Model.AccruedChargeAmount.GetValueOrDefault().ToString("N2") ₺) tamamen tahsil edilmiştir. Kalan borç: 0,00 ₺.
+        </div>
+    }
+
+    @if (Model.PaymentAllocations.Count > 0)
+    {
+        <div class="table-responsive mt-3">
+            <table class="table table-sm align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th scope="col">Tahsilat #</th>
+                        <th scope="col">Tarih</th>
+                        <th scope="col">Yöntem</th>
+                        <th scope="col">Bu Derse Ayrılan Tutar</th>
+                        <th scope="col">Not</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var alloc in Model.PaymentAllocations)
+                    {
+                        <tr class="@(alloc.IsVoided ? "text-muted text-decoration-line-through" : "")">
+                            <td class="fw-semibold">#@alloc.PaymentId</td>
+                            <td>@alloc.ReceivedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
+                            <td>@alloc.MethodText</td>
+                            <td class="fw-semibold text-success">@alloc.AllocatedAmount.ToString("N2") ₺</td>
+                            <td class="small text-muted">@(string.IsNullOrWhiteSpace(alloc.Note) ? "—" : alloc.Note)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
         </div>
     }
 </section>

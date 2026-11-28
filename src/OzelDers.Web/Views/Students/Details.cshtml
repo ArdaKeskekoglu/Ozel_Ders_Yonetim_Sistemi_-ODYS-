@@ -111,9 +111,13 @@
         </div>
         <div class="col-12 col-sm-6 col-lg-3">
             <div class="p-3 rounded-3 bg-light border h-100">
-                <div class="small text-muted">Haftalık Tahmini Ders Tutarı</div>
-                <div class="h5 fw-bold text-primary mb-0">@Model.TotalEstimatedWeeklyFee.ToString("N2") ₺</div>
-                <div class="small text-muted mt-1">Aktif ders hedeflerine göre</div>
+                <div class="small text-muted">Tahakkuk &amp; Kalan Borç</div>
+                <div class="h5 fw-bold @(Model.RemainingBalance > 0m ? "text-danger" : "text-success") mb-0">
+                    @Model.RemainingBalance.ToString("N2") ₺ Borç
+                </div>
+                <div class="small text-muted mt-1">
+                    Tahakkuk: @Model.TotalAccruedAmount.ToString("N2") ₺ • Ödenen: @Model.TotalPaidAmount.ToString("N2") ₺
+                </div>
             </div>
         </div>
     </div>

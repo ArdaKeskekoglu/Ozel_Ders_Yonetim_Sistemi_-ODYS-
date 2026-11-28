@@ -37,4 +37,6 @@ public class LessonCharge : BaseEntity
     public DateTime AccruedAtUtc { get; set; }
 
     public Lesson? Lesson { get; set; }
+
+    public ICollection<PaymentAllocation> PaymentAllocations { get; set; } = new List<PaymentAllocation>();
 }

@@ -176,6 +176,8 @@ public class StudentService : IStudentService
         var rawStudentLessons = await _dbContext.Lessons
             .AsNoTracking()
             .Include(l => l.Charge)
+            .ThenInclude(c => c!.PaymentAllocations)
+            .ThenInclude(pa => pa.Payment)
             .Include(l => l.StudentSubject)
             .ThenInclude(ss => ss!.Subject)
             .Where(l =>
@@ -185,6 +187,29 @@ public class StudentService : IStudentService
             .OrderByDescending(l => l.StartUtc)
             .Take(20)
             .ToListAsync(cancellationToken);
+
+        var totalAccruedAmount = await _dbContext.LessonCharges
+            .AsNoTracking()
+            .Where(lc =>
+                lc.State == LessonChargeState.Active &&
+                lc.Lesson != null &&
+                lc.Lesson.StudentSubject != null &&
+                lc.Lesson.StudentSubject.StudentId == studentId &&
+                lc.Lesson.StudentSubject.Student!.TeacherId == teacherId)
+            .SumAsync(lc => (decimal?)lc.Amount, cancellationToken) ?? 0m;
+
+        var totalPaidAmount = await _dbContext.PaymentAllocations
+            .AsNoTracking()
+            .Where(pa =>
+                pa.Payment != null &&
+                !pa.Payment.VoidedAtUtc.HasValue &&
+                pa.Payment.TeacherId == teacherId &&
+                pa.LessonCharge != null &&
+                pa.LessonCharge.State == LessonChargeState.Active &&
+                pa.LessonCharge.Lesson != null &&
+                pa.LessonCharge.Lesson.StudentSubject != null &&
+                pa.LessonCharge.Lesson.StudentSubject.StudentId == studentId)
+            .SumAsync(pa => (decimal?)pa.Amount, cancellationToken) ?? 0m;
 
         var studentLessonCards = rawStudentLessons
             .Select(l =>
@@ -196,6 +221,10 @@ public class StudentService : IStudentService
                     l.Status != LessonStatus.Completed &&
                     l.AttendanceStatus == LessonAttendanceStatus.Pending &&
                     endUtc <= utcNow;
+
+                var paidAmount = l.Charge?.PaymentAllocations
+                    .Where(pa => pa.Payment is not null && !pa.Payment.VoidedAtUtc.HasValue)
+                    .Sum(pa => pa.Amount) ?? 0m;
 
                 return new ScheduleLessonCardViewModel
                 {
@@ -220,6 +249,7 @@ public class StudentService : IStudentService
                     FeeDecisionReason = l.FeeDecisionReason,
                     ChargeId = l.Charge?.Id,
                     AccruedChargeAmount = l.Charge?.Amount,
+                    PaidAmount = paidAmount,
                     ChargeState = l.Charge?.State,
                     ChargeAccruedAtUtc = l.Charge?.AccruedAtUtc,
                     Notes = l.Notes,
@@ -257,6 +287,8 @@ public class StudentService : IStudentService
             TotalWeeklySessions = activeItems.Sum(i => i.WeeklyTargetCount),
             TotalWeeklyMinutes = activeItems.Sum(i => i.WeeklyTotalMinutes),
             TotalEstimatedWeeklyFee = activeItems.Sum(i => i.EstimatedWeeklyFee),
+            TotalAccruedAmount = totalAccruedAmount,
+            TotalPaidAmount = totalPaidAmount,
             AssignedSubjects = assignedSubjects,
             UpcomingLessons = upcomingLessons,
             PastLessons = pastLessons
