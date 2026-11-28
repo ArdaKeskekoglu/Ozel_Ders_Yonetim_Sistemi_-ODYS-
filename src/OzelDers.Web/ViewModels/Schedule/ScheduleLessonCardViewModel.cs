@@ -46,6 +46,16 @@ public class ScheduleLessonCardViewModel
 
     public string? FeeDecisionReason { get; init; }
 
+    public int? ChargeId { get; init; }
+
+    public decimal? AccruedChargeAmount { get; init; }
+
+    public LessonChargeState? ChargeState { get; init; }
+
+    public DateTime? ChargeAccruedAtUtc { get; init; }
+
+    public bool HasActiveCharge => ChargeState == LessonChargeState.Active && AccruedChargeAmount.GetValueOrDefault() > 0m;
+
     public string? Notes { get; init; }
 
     /// <summary>

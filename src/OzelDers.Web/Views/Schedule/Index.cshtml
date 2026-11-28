@@ -104,9 +104,11 @@
         </div>
         <div class="col-12 col-sm-6 col-lg-3">
             <div class="p-3 rounded-3 bg-light border h-100">
-                <div class="small text-muted">Haftalık Ders Ücreti Toplamı</div>
+                <div class="small text-muted">Haftalık Ücret &amp; Tahakkuk</div>
                 <div class="h5 fw-bold text-primary mb-0">@Model.TotalActiveFeeSnapshot.ToString("N2") ₺</div>
-                <div class="small text-muted mt-1">İptal edilmeyen oturumların snapshot toplamı</div>
+                <div class="small text-muted mt-1">
+                    Kesinleşen tahakkuk: <strong>@Model.TotalAccruedChargeAmount.ToString("N2") ₺</strong> (@Model.AccruedChargeCount ders)
+                </div>
             </div>
         </div>
         <div class="col-12 col-sm-6 col-lg-3">

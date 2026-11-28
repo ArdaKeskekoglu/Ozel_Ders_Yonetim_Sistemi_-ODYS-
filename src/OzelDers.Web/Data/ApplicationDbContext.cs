@@ -23,6 +23,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<Lesson> Lessons => Set<Lesson>();
 
+    public DbSet<LessonCharge> LessonCharges => Set<LessonCharge>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

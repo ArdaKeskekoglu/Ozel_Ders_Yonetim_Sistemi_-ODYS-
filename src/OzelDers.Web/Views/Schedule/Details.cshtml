@@ -101,9 +101,12 @@
         </div>
         <div class="col-12 col-sm-6 col-lg-3">
             <div class="p-3 rounded-3 bg-light border h-100">
-                <div class="small text-muted">Oturum Ücreti (Snapshot)</div>
+                <div class="small text-muted">Oturum Ücreti &amp; Tahakkuk</div>
                 <div class="h5 fw-bold text-primary mb-0">@Model.SessionFeeSnapshot.ToString("N2") ₺</div>
-                <div class="small text-muted mt-1">Saatlik snapshot: @Model.HourlyRateSnapshot.ToString("N2") ₺ / 60 dk</div>
+                <div class="small text-muted mt-1">
+                    Snapshot: @Model.HourlyRateSnapshot.ToString("N2") ₺/sa •
+                    <span class="badge rounded-pill @Model.ChargeStatusBadgeCssClass">@Model.ChargeStatusBadgeText</span>
+                </div>
             </div>
         </div>
         <div class="col-12 col-sm-6 col-lg-3">
@@ -301,6 +304,19 @@
                 <dd class="col-sm-8 py-2 border-bottom mb-0">
                     <strong>@Model.SessionFeeSnapshot.ToString("N2") ₺</strong>
                     <span class="text-muted">(@Model.HourlyRateSnapshot.ToString("N2") ₺/saat × @Model.DurationMinutes dk)</span>
+                </dd>
+
+                <dt class="col-sm-4 text-muted py-2 border-bottom">Ücret Tahakkuku</dt>
+                <dd class="col-sm-8 py-2 border-bottom mb-0">
+                    <span class="badge rounded-pill @Model.ChargeStatusBadgeCssClass">@Model.ChargeStatusBadgeText</span>
+                    @if (Model.ChargeId.HasValue)
+                    {
+                        <span class="text-muted ms-1">(Tahakkuk #@Model.ChargeId)</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(Model.ChargeReason))
+                    {
+                        <div class="text-muted mt-1">@Model.ChargeReason</div>
+                    }
                 </dd>
 
                 <dt class="col-sm-4 text-muted pt-2">Kayıt / Güncelleme</dt>

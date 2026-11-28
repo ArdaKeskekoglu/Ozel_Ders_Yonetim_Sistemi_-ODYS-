@@ -334,6 +334,51 @@ namespace OzelDers.Web.Data.Migrations
                     b.ToTable("Lessons", (string)null);
                 });
 
+            modelBuilder.Entity("OzelDers.Web.Domain.Entities.LessonCharge", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("AccruedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("LessonId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("State")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LessonId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_LessonCharges_LessonId");
+
+                    b.HasIndex("State")
+                        .HasDatabaseName("IX_LessonCharges_State");
+
+                    b.ToTable("LessonCharges", (string)null);
+                });
+
             modelBuilder.Entity("OzelDers.Web.Domain.Entities.Student", b =>
                 {
                     b.Property<int>("Id")
@@ -554,6 +599,17 @@ namespace OzelDers.Web.Data.Migrations
                     b.Navigation("StudentSubject");
                 });
 
+            modelBuilder.Entity("OzelDers.Web.Domain.Entities.LessonCharge", b =>
+                {
+                    b.HasOne("OzelDers.Web.Domain.Entities.Lesson", "Lesson")
+                        .WithOne("Charge")
+                        .HasForeignKey("OzelDers.Web.Domain.Entities.LessonCharge", "LessonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Lesson");
+                });
+
             modelBuilder.Entity("OzelDers.Web.Domain.Entities.Student", b =>
                 {
                     b.HasOne("OzelDers.Web.Domain.Entities.ApplicationUser", "Teacher")
@@ -593,6 +649,11 @@ namespace OzelDers.Web.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Teacher");
+                });
+
+            modelBuilder.Entity("OzelDers.Web.Domain.Entities.Lesson", b =>
+                {
+                    b.Navigation("Charge");
                 });
 
             modelBuilder.Entity("OzelDers.Web.Domain.Entities.Student", b =>

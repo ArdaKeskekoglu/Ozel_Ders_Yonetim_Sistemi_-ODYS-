@@ -58,6 +58,36 @@ public class LessonDetailsViewModel
 
     public string? FeeDecisionReason { get; init; }
 
+    public int? ChargeId { get; init; }
+
+    public decimal? AccruedChargeAmount { get; init; }
+
+    public LessonChargeState? ChargeState { get; init; }
+
+    public DateTime? ChargeAccruedAtUtc { get; init; }
+
+    public string? ChargeReason { get; init; }
+
+    public bool HasActiveCharge => ChargeState == LessonChargeState.Active && AccruedChargeAmount.GetValueOrDefault() > 0m;
+
+    public string ChargeStatusBadgeText =>
+        ChargeState switch
+        {
+            LessonChargeState.Active => $"Tahakkuk Etti ({AccruedChargeAmount.GetValueOrDefault():N2} ₺)",
+            LessonChargeState.Waived => "Muaf Tutuldu / Tahakkuk Yok (0,00 ₺)",
+            _ when IsPendingFeeDecision => "Tahakkuk İçin Ücret Kararı Bekliyor",
+            _ => "Henüz Tahakkuk Oluşmadı"
+        };
+
+    public string ChargeStatusBadgeCssClass =>
+        ChargeState switch
+        {
+            LessonChargeState.Active => "bg-success-subtle text-success-emphasis",
+            LessonChargeState.Waived => "bg-secondary-subtle text-secondary-emphasis",
+            _ when IsPendingFeeDecision => "bg-warning-subtle text-warning-emphasis",
+            _ => "bg-light text-muted border"
+        };
+
     public bool IsPendingAttendanceVerification { get; init; }
 
     public bool IsPendingFeeDecision =>

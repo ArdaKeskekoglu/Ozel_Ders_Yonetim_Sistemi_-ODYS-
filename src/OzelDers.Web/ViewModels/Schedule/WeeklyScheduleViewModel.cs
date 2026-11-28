@@ -64,6 +64,10 @@ public class WeeklyScheduleViewModel
 
     public decimal TotalActiveFeeSnapshot { get; init; }
 
+    public int AccruedChargeCount { get; init; }
+
+    public decimal TotalAccruedChargeAmount { get; init; }
+
     public IReadOnlyList<ScheduleDayColumnViewModel> Days { get; init; } =
         Array.Empty<ScheduleDayColumnViewModel>();
 

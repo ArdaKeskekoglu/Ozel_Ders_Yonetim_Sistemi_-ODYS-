@@ -68,6 +68,7 @@ public class ScheduleService : IScheduleService
 
         var rawLessons = await _dbContext.Lessons
             .AsNoTracking()
+            .Include(l => l.Charge)
             .Include(l => l.StudentSubject)
             .ThenInclude(ss => ss!.Student)
             .Include(l => l.StudentSubject)
@@ -132,6 +133,10 @@ public class ScheduleService : IScheduleService
             PendingFeeDecisionCount = lessonCards.Count(l => l.IsPendingFeeDecision),
             TotalActiveMinutes = activeLessons.Sum(l => l.DurationMinutes),
             TotalActiveFeeSnapshot = activeLessons.Sum(l => l.SessionFeeSnapshot),
+            AccruedChargeCount = lessonCards.Count(l => l.HasActiveCharge),
+            TotalAccruedChargeAmount = lessonCards
+                .Where(l => l.HasActiveCharge)
+                .Sum(l => l.AccruedChargeAmount.GetValueOrDefault()),
             Days = days
         };
     }
@@ -148,6 +153,7 @@ public class ScheduleService : IScheduleService
 
         var lesson = await _dbContext.Lessons
             .AsNoTracking()
+            .Include(l => l.Charge)
             .Include(l => l.StudentSubject)
             .ThenInclude(ss => ss!.Student)
             .Include(l => l.StudentSubject)
@@ -175,6 +181,7 @@ public class ScheduleService : IScheduleService
 
         var relatedRawLessons = await _dbContext.Lessons
             .AsNoTracking()
+            .Include(l => l.Charge)
             .Include(l => l.StudentSubject)
             .ThenInclude(ss => ss!.Student)
             .Include(l => l.StudentSubject)
@@ -226,6 +233,11 @@ public class ScheduleService : IScheduleService
             FeeDecision = lesson.FeeDecision,
             FeeDecisionAtUtc = lesson.FeeDecisionAtUtc,
             FeeDecisionReason = lesson.FeeDecisionReason,
+            ChargeId = lesson.Charge?.Id,
+            AccruedChargeAmount = lesson.Charge?.Amount,
+            ChargeState = lesson.Charge?.State,
+            ChargeAccruedAtUtc = lesson.Charge?.AccruedAtUtc,
+            ChargeReason = lesson.Charge?.Reason,
             IsPendingAttendanceVerification = isPendingAttendance,
             Notes = lesson.Notes,
             CreatedAtUtc = lesson.CreatedAtUtc,
@@ -405,6 +417,7 @@ public class ScheduleService : IScheduleService
 
         var lesson = await _dbContext.Lessons
             .AsNoTracking()
+            .Include(l => l.Charge)
             .Include(l => l.StudentSubject)
             .ThenInclude(ss => ss!.Student)
             .Include(l => l.StudentSubject)
@@ -573,6 +586,11 @@ public class ScheduleService : IScheduleService
                 lesson.SessionFeeSnapshot = Lesson.CalculateSessionFee(lesson.HourlyRateSnapshot, model.DurationMinutes);
                 lesson.Notes = string.IsNullOrWhiteSpace(model.Notes) ? null : model.Notes.Trim();
 
+                if (lesson.Charge is not null && lesson.Charge.State == LessonChargeState.Active)
+                {
+                    lesson.Charge.Amount = lesson.SessionFeeSnapshot;
+                }
+
                 await _dbContext.SaveChangesAsync(ct);
 
                 var endLocal = startLocal.AddMinutes(model.DurationMinutes);
@@ -631,6 +649,8 @@ public class ScheduleService : IScheduleService
                 lesson.AttendanceVerifiedAtUtc = DateTime.UtcNow;
                 lesson.FeeDecision = LessonFeeDecision.Waive;
                 lesson.FeeDecisionAtUtc = DateTime.UtcNow;
+
+                await SynchronizeLessonChargeAsync(lesson, cancelReason, ct);
 
                 if (!string.IsNullOrWhiteSpace(cancelReason))
                 {
@@ -706,6 +726,7 @@ public class ScheduleService : IScheduleService
                 lesson.FeeDecision = LessonFeeDecision.Pending;
                 lesson.FeeDecisionAtUtc = null;
                 lesson.FeeDecisionReason = null;
+                await SynchronizeLessonChargeAsync(lesson, "İptal geri alındı", ct);
                 await _dbContext.SaveChangesAsync(ct);
 
                 var startLocal = TimeZoneInfo.ConvertTimeFromUtc(
@@ -733,6 +754,7 @@ public class ScheduleService : IScheduleService
 
         var lesson = await _dbContext.Lessons
             .AsNoTracking()
+            .Include(l => l.Charge)
             .Include(l => l.StudentSubject)
             .ThenInclude(ss => ss!.Student)
             .Include(l => l.StudentSubject)
@@ -852,6 +874,7 @@ public class ScheduleService : IScheduleService
                 lesson.FeeDecisionReason = null;
                 lesson.Notes = AppendNoteWithLimit(lesson.Notes, trail);
 
+                await SynchronizeLessonChargeAsync(lesson, model.Reason, ct);
                 await _dbContext.SaveChangesAsync(ct);
 
                 var newEndLocal = newStartLocal.AddMinutes(model.NewDurationMinutes);
@@ -1018,6 +1041,7 @@ public class ScheduleService : IScheduleService
                     lesson.Notes = AppendNoteWithLimit(lesson.Notes, noteTag);
                 }
 
+                await SynchronizeLessonChargeAsync(lesson, model.AttendanceNote, ct);
                 await _dbContext.SaveChangesAsync(ct);
 
                 var infoMessage =
@@ -1202,6 +1226,7 @@ public class ScheduleService : IScheduleService
             async ct =>
             {
                 var lessons = await _dbContext.Lessons
+                    .Include(l => l.Charge)
                     .Include(l => l.StudentSubject)
                     .ThenInclude(ss => ss!.Student)
                     .Include(l => l.StudentSubject)
@@ -1276,6 +1301,8 @@ public class ScheduleService : IScheduleService
                         var noteTag = $"[Toplu Yoklama ({statusText}): {model.AttendanceNote.Trim()}]";
                         lesson.Notes = AppendNoteWithLimit(lesson.Notes, noteTag);
                     }
+
+                    await SynchronizeLessonChargeAsync(lesson, model.AttendanceNote, ct);
                 }
 
                 await _dbContext.SaveChangesAsync(ct);
@@ -1351,6 +1378,7 @@ public class ScheduleService : IScheduleService
 
                 lesson.Notes = AppendNoteWithLimit(lesson.Notes, auditEntry);
 
+                await SynchronizeLessonChargeAsync(lesson, model.Reason, ct);
                 await _dbContext.SaveChangesAsync(ct);
 
                 var startLocal = TimeZoneInfo.ConvertTimeFromUtc(
@@ -1429,6 +1457,10 @@ public class ScheduleService : IScheduleService
             FeeDecision = l.FeeDecision,
             FeeDecisionAtUtc = l.FeeDecisionAtUtc,
             FeeDecisionReason = l.FeeDecisionReason,
+            ChargeId = l.Charge?.Id,
+            AccruedChargeAmount = l.Charge?.Amount,
+            ChargeState = l.Charge?.State,
+            ChargeAccruedAtUtc = l.Charge?.AccruedAtUtc,
             Notes = l.Notes,
             IsPendingAttendanceVerification = isPendingAttendance
         };
@@ -1497,6 +1529,7 @@ public class ScheduleService : IScheduleService
         CancellationToken cancellationToken)
     {
         return await _dbContext.Lessons
+            .Include(l => l.Charge)
             .Include(l => l.StudentSubject)
             .ThenInclude(ss => ss!.Student)
             .Include(l => l.StudentSubject)
@@ -1509,6 +1542,67 @@ public class ScheduleService : IScheduleService
                      l.StudentSubject.Subject != null &&
                      l.StudentSubject.Subject.TeacherId == teacherId,
                 cancellationToken);
+    }
+
+    /// <summary>
+    /// Dersin yoklama ve ücret kararına (FeeDecision) göre LessonCharge tahakkuk kaydını idempotent olarak
+    /// oluşturur veya günceller. Tek bir ders için çift tahakkuk oluşmasını engeller (FR-069, FR-070, BR-04, BR-15).
+    /// </summary>
+    private async Task SynchronizeLessonChargeAsync(
+        Lesson lesson,
+        string? reason,
+        CancellationToken cancellationToken)
+    {
+        var existingCharge = lesson.Charge
+            ?? await _dbContext.LessonCharges
+                .FirstOrDefaultAsync(lc => lc.LessonId == lesson.Id, cancellationToken);
+
+        var normalizedReason = string.IsNullOrWhiteSpace(reason)
+            ? lesson.FeeDecisionReason
+            : reason.Trim();
+
+        if (!string.IsNullOrWhiteSpace(normalizedReason) && normalizedReason.Length > 500)
+        {
+            normalizedReason = normalizedReason[..500];
+        }
+
+        if (lesson.FeeDecision == LessonFeeDecision.Charge)
+        {
+            var defaultReason = lesson.AttendanceStatus == LessonAttendanceStatus.Attended
+                ? "Öğrenci derse katıldı (Gerçekleşen ders tahakkuku)"
+                : "Devamsızlık / iptal ücret kararı (Öğretmen onayıyla tahakkuk)";
+
+            if (existingCharge is null)
+            {
+                var newCharge = new LessonCharge
+                {
+                    LessonId = lesson.Id,
+                    Amount = lesson.SessionFeeSnapshot,
+                    State = LessonChargeState.Active,
+                    Reason = normalizedReason ?? defaultReason,
+                    AccruedAtUtc = DateTime.UtcNow
+                };
+
+                lesson.Charge = newCharge;
+                _dbContext.LessonCharges.Add(newCharge);
+            }
+            else
+            {
+                existingCharge.Amount = lesson.SessionFeeSnapshot;
+                existingCharge.State = LessonChargeState.Active;
+                existingCharge.Reason = normalizedReason ?? existingCharge.Reason ?? defaultReason;
+                lesson.Charge = existingCharge;
+            }
+        }
+        else if (existingCharge is not null)
+        {
+            // Daha önce tahakkuk oluşmuş ancak öğretmen kararı Waive veya Pending olarak güncellediyse
+            // denetim izini korumak için kaydı silmek yerine tutarını 0.00 TL ve durumunu Waived yap.
+            existingCharge.Amount = 0m;
+            existingCharge.State = LessonChargeState.Waived;
+            existingCharge.Reason = normalizedReason ?? "Ücret alınmayacak (Muaf tutuldu)";
+            lesson.Charge = existingCharge;
+        }
     }
 
     private static string AppendNoteWithLimit(string? existingNotes, string addition)

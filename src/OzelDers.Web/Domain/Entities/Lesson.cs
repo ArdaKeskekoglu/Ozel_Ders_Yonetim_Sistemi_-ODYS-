@@ -82,6 +82,11 @@ public class Lesson : BaseEntity
     public StudentSubject? StudentSubject { get; set; }
 
     /// <summary>
+    /// Bu ders oturumu için oluşturulan tekil ücret tahakkuku kaydı (1:0..1 ilişki; çift tahakkuk oluşamaz) (FR-069, FR-070, BR-15).
+    /// </summary>
+    public LessonCharge? Charge { get; set; }
+
+    /// <summary>
     /// Saatlik ücret ve oturum süresine göre oturum ücreti snapshot değerini hesaplar.
     /// </summary>
     public static decimal CalculateSessionFee(decimal hourlyRate, int durationMinutes)

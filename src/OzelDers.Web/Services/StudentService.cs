@@ -175,6 +175,7 @@ public class StudentService : IStudentService
         var utcNow = DateTime.UtcNow;
         var rawStudentLessons = await _dbContext.Lessons
             .AsNoTracking()
+            .Include(l => l.Charge)
             .Include(l => l.StudentSubject)
             .ThenInclude(ss => ss!.Subject)
             .Where(l =>
@@ -217,6 +218,10 @@ public class StudentService : IStudentService
                     FeeDecision = l.FeeDecision,
                     FeeDecisionAtUtc = l.FeeDecisionAtUtc,
                     FeeDecisionReason = l.FeeDecisionReason,
+                    ChargeId = l.Charge?.Id,
+                    AccruedChargeAmount = l.Charge?.Amount,
+                    ChargeState = l.Charge?.State,
+                    ChargeAccruedAtUtc = l.Charge?.AccruedAtUtc,
                     Notes = l.Notes,
                     IsPendingAttendanceVerification = isPending
                 };
