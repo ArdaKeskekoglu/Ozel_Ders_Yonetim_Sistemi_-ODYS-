@@ -1,4 +1,5 @@
 using OzelDers.Web.Domain.Entities;
+using OzelDers.Web.Domain.Enums;
 using OzelDers.Web.ViewModels.Schedule;
 
 namespace OzelDers.Web.Services.Abstractions;
@@ -98,6 +99,16 @@ public interface IScheduleService
     Task<ScheduleLessonOperationResult> SetLessonFeeDecisionAsync(
         string teacherId,
         SetLessonFeeDecisionInputViewModel model,
+        CancellationToken cancellationToken = default);
+
+    Task<LessonHistoryViewModel> GetLessonHistoryAsync(
+        string teacherId,
+        int? studentId = null,
+        int? subjectId = null,
+        DateOnly? startDate = null,
+        DateOnly? endDate = null,
+        LessonHistoryStatusFilter statusFilter = LessonHistoryStatusFilter.All,
+        LessonPaymentStatus? paymentStatusFilter = null,
         CancellationToken cancellationToken = default);
 
     Task<bool> HasTimeConflictAsync(

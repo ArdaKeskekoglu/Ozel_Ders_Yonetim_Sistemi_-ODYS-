@@ -1434,6 +1434,188 @@ public class ScheduleService : IScheduleService
             cancellationToken);
     }
 
+    public async Task<LessonHistoryViewModel> GetLessonHistoryAsync(
+        string teacherId,
+        int? studentId = null,
+        int? subjectId = null,
+        DateOnly? startDate = null,
+        DateOnly? endDate = null,
+        LessonHistoryStatusFilter statusFilter = LessonHistoryStatusFilter.All,
+        LessonPaymentStatus? paymentStatusFilter = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(teacherId))
+        {
+            throw new UnauthorizedAccessException("Ders geçmişini görüntülemek için öğretmen oturumu gereklidir.");
+        }
+
+        var utcNow = DateTime.UtcNow;
+
+        var availableStudents = await _dbContext.Students
+            .AsNoTracking()
+            .Where(s => s.TeacherId == teacherId)
+            .OrderBy(s => s.IsArchived)
+            .ThenBy(s => s.FirstName)
+            .ThenBy(s => s.LastName)
+            .Select(s => new PaymentStudentFilterOptionViewModel
+            {
+                StudentId = s.Id,
+                FullName = s.FirstName + " " + s.LastName,
+                IsArchived = s.IsArchived
+            })
+            .ToListAsync(cancellationToken);
+
+        var availableSubjects = await _dbContext.Subjects
+            .AsNoTracking()
+            .Where(s => s.TeacherId == teacherId)
+            .OrderBy(s => s.IsArchived)
+            .ThenByDescending(s => s.IsDefault)
+            .ThenBy(s => s.Name)
+            .Select(s => new LessonHistorySubjectFilterOptionViewModel
+            {
+                SubjectId = s.Id,
+                Name = s.Name,
+                IsArchived = s.IsArchived
+            })
+            .ToListAsync(cancellationToken);
+
+        // FR-107: Bitiş saati geçmiş veya iptal/tamamlanmış/yoklaması girilmiş dersler ders geçmişinde yer alır
+        var query = _dbContext.Lessons
+            .AsNoTracking()
+            .Include(l => l.Charge)
+            .ThenInclude(c => c!.PaymentAllocations)
+            .ThenInclude(pa => pa.Payment)
+            .Include(l => l.StudentSubject)
+            .ThenInclude(ss => ss!.Student)
+            .Include(l => l.StudentSubject)
+            .ThenInclude(ss => ss!.Subject)
+            .Where(l =>
+                (l.EndUtc <= utcNow ||
+                 l.Status == LessonStatus.Cancelled ||
+                 l.Status == LessonStatus.Completed ||
+                 l.AttendanceStatus != LessonAttendanceStatus.Pending) &&
+                l.StudentSubject != null &&
+                l.StudentSubject.Student != null &&
+                l.StudentSubject.Student.TeacherId == teacherId &&
+                l.StudentSubject.Subject != null &&
+                l.StudentSubject.Subject.TeacherId == teacherId);
+
+        if (studentId.HasValue && studentId.Value > 0)
+        {
+            var targetStudentId = studentId.Value;
+            query = query.Where(l => l.StudentSubject!.StudentId == targetStudentId);
+        }
+
+        if (subjectId.HasValue && subjectId.Value > 0)
+        {
+            var targetSubjectId = subjectId.Value;
+            query = query.Where(l => l.StudentSubject!.SubjectId == targetSubjectId);
+        }
+
+        if (startDate.HasValue)
+        {
+            var startLocal = startDate.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+            var startUtc = TimeZoneInfo.ConvertTimeToUtc(startLocal, _timeZone);
+            query = query.Where(l => l.StartUtc >= startUtc);
+        }
+
+        if (endDate.HasValue)
+        {
+            var endExclusiveLocal = endDate.Value.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+            var endExclusiveUtc = TimeZoneInfo.ConvertTimeToUtc(endExclusiveLocal, _timeZone);
+            query = query.Where(l => l.StartUtc < endExclusiveUtc);
+        }
+
+        var rawLessons = await query
+            .OrderByDescending(l => l.StartUtc)
+            .ThenByDescending(l => l.Id)
+            .ToListAsync(cancellationToken);
+
+        var allMapped = rawLessons
+            .Select(l =>
+            {
+                var startUtc = DateTime.SpecifyKind(l.StartUtc, DateTimeKind.Utc);
+                var endUtc = DateTime.SpecifyKind(l.EndUtc, DateTimeKind.Utc);
+                var startLocal = TimeZoneInfo.ConvertTimeFromUtc(startUtc, _timeZone);
+                var endLocal = TimeZoneInfo.ConvertTimeFromUtc(endUtc, _timeZone);
+                var lessonDate = DateOnly.FromDateTime(startLocal);
+
+                var isPendingAttendance =
+                    l.Status != LessonStatus.Cancelled &&
+                    l.Status != LessonStatus.Completed &&
+                    l.AttendanceStatus == LessonAttendanceStatus.Pending &&
+                    endUtc <= utcNow;
+
+                var paidAmount = l.Charge?.PaymentAllocations
+                    .Where(pa => pa.Payment is not null && !pa.Payment.VoidedAtUtc.HasValue)
+                    .Sum(pa => pa.Amount) ?? 0m;
+
+                return new LessonHistoryItemViewModel
+                {
+                    LessonId = l.Id,
+                    StudentId = l.StudentSubject!.StudentId,
+                    StudentFullName = l.StudentSubject.Student!.FullName,
+                    SubjectId = l.StudentSubject.SubjectId,
+                    SubjectName = l.StudentSubject.Subject!.Name,
+                    LessonDate = lessonDate,
+                    DayNameTr = GetTurkishDayName(lessonDate.DayOfWeek),
+                    StartUtc = startUtc,
+                    EndUtc = endUtc,
+                    StartLocal = startLocal,
+                    EndLocal = endLocal,
+                    DurationMinutes = l.DurationMinutes,
+                    SessionFeeSnapshot = l.SessionFeeSnapshot,
+                    Status = l.Status,
+                    AttendanceStatus = l.AttendanceStatus,
+                    FeeDecision = l.FeeDecision,
+                    ChargeState = l.Charge?.State,
+                    AccruedChargeAmount = l.Charge?.State == LessonChargeState.Active ? l.Charge.Amount : 0m,
+                    PaidAmount = decimal.Round(paidAmount, 2),
+                    Notes = l.Notes,
+                    IsPendingAttendanceVerification = isPendingAttendance
+                };
+            })
+            .ToList();
+
+        IEnumerable<LessonHistoryItemViewModel> filtered = statusFilter switch
+        {
+            LessonHistoryStatusFilter.ActionRequired => allMapped.Where(i => i.HasMissingAction),
+            LessonHistoryStatusFilter.PendingAttendance => allMapped.Where(i => i.IsPendingAttendanceVerification),
+            LessonHistoryStatusFilter.PendingFeeDecision => allMapped.Where(i => i.IsPendingFeeDecision),
+            LessonHistoryStatusFilter.Attended => allMapped.Where(i => i.AttendanceStatus == LessonAttendanceStatus.Attended),
+            LessonHistoryStatusFilter.Absent => allMapped.Where(i => i.AttendanceStatus == LessonAttendanceStatus.Absent),
+            LessonHistoryStatusFilter.Cancelled => allMapped.Where(i => i.Status == LessonStatus.Cancelled),
+            _ => allMapped
+        };
+
+        if (paymentStatusFilter.HasValue)
+        {
+            var targetPayStatus = paymentStatusFilter.Value;
+            filtered = filtered.Where(i => i.PaymentStatus == targetPayStatus);
+        }
+
+        var filteredList = filtered.ToList();
+
+        return new LessonHistoryViewModel
+        {
+            StudentId = studentId,
+            SubjectId = subjectId,
+            StartDate = startDate,
+            EndDate = endDate,
+            StatusFilter = statusFilter,
+            PaymentStatusFilter = paymentStatusFilter,
+            PendingAttendanceCount = filteredList.Count(i => i.IsPendingAttendanceVerification),
+            PendingFeeDecisionCount = filteredList.Count(i => i.IsPendingFeeDecision),
+            UnpaidOrPartialCount = filteredList.Count(i =>
+                i.PaymentStatus is LessonPaymentStatus.Unpaid or LessonPaymentStatus.PartiallyPaid),
+            TotalAccruedAmount = decimal.Round(filteredList.Sum(i => i.AccruedChargeAmount), 2),
+            TotalRemainingBalance = decimal.Round(filteredList.Sum(i => i.RemainingBalance), 2),
+            AvailableStudents = availableStudents,
+            AvailableSubjects = availableSubjects,
+            Items = filteredList
+        };
+    }
+
     public async Task<bool> HasTimeConflictAsync(
         string teacherId,
         DateTime startUtc,

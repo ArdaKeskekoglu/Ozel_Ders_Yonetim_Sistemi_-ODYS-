@@ -389,6 +389,11 @@ public class ScheduleController : Controller
             TempData["SuccessMessage"] = infoMessage;
         }
 
+        if (model.ReturnToLessonHistory)
+        {
+            return RedirectToAction(nameof(LessonHistory));
+        }
+
         if (model.ReturnToPendingCenter)
         {
             return RedirectToAction(
@@ -451,6 +456,11 @@ public class ScheduleController : Controller
         else
         {
             TempData["SuccessMessage"] = result.InfoMessage;
+        }
+
+        if (model.ReturnToLessonHistory)
+        {
+            return RedirectToAction(nameof(LessonHistory));
         }
 
         if (model.ReturnToPendingCenter)
@@ -659,5 +669,29 @@ public class ScheduleController : Controller
 
         TempData["SuccessMessage"] = result.InfoMessage;
         return RedirectToAction(nameof(PaymentDetails), new { id = result.Payment?.Id ?? model.PaymentId });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> LessonHistory(
+        int? studentId = null,
+        int? subjectId = null,
+        DateOnly? startDate = null,
+        DateOnly? endDate = null,
+        LessonHistoryStatusFilter statusFilter = LessonHistoryStatusFilter.All,
+        LessonPaymentStatus? paymentStatusFilter = null,
+        CancellationToken cancellationToken = default)
+    {
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var viewModel = await _scheduleService.GetLessonHistoryAsync(
+            teacherId,
+            studentId,
+            subjectId,
+            startDate,
+            endDate,
+            statusFilter,
+            paymentStatusFilter,
+            cancellationToken);
+
+        return View(viewModel);
     }
 }

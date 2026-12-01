@@ -36,6 +36,8 @@ public class RecordLessonAttendanceInputViewModel
     public bool ReturnToDetails { get; set; }
 
     public bool ReturnToPendingCenter { get; set; }
+
+    public bool ReturnToLessonHistory { get; set; }
 }
 
 /// <summary>
@@ -58,6 +60,8 @@ public class SetLessonFeeDecisionInputViewModel
     public bool ReturnToDetails { get; set; }
 
     public bool ReturnToPendingCenter { get; set; }
+
+    public bool ReturnToLessonHistory { get; set; }
 }
 
 /// <summary>
