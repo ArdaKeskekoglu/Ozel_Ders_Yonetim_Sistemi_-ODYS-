@@ -405,12 +405,20 @@
                         Kalan Borç: <strong class="@(Model.RemainingBalance > 0m ? "text-danger" : "text-success")">@Model.RemainingBalance.ToString("N2") ₺</strong>
                     </div>
                 </div>
-                <a class="btn btn-outline-success btn-sm odys-touch-target px-3 fw-semibold"
-                   asp-controller="Schedule"
-                   asp-action="StudentBatchPayment"
-                   asp-route-studentId="@Model.Id">
-                    + Tahsilat
-                </a>
+                <div class="d-flex flex-wrap gap-1">
+                    <a class="btn btn-outline-primary btn-sm odys-touch-target px-2"
+                       asp-controller="Schedule"
+                       asp-action="PaymentHistory"
+                       asp-route-studentId="@Model.Id">
+                        Tüm Geçmiş
+                    </a>
+                    <a class="btn btn-outline-success btn-sm odys-touch-target px-3 fw-semibold"
+                       asp-controller="Schedule"
+                       asp-action="StudentBatchPayment"
+                       asp-route-studentId="@Model.Id">
+                        + Tahsilat
+                    </a>
+                </div>
             </div>
 
             @if (Model.RecentPayments.Count == 0)
@@ -436,7 +444,14 @@
                             @foreach (var payment in Model.RecentPayments)
                             {
                                 <tr class="@(payment.IsVoided ? "text-muted text-decoration-line-through" : "")">
-                                    <td class="fw-semibold">#@payment.PaymentId</td>
+                                    <td class="fw-semibold">
+                                        <a class="text-decoration-none"
+                                           asp-controller="Schedule"
+                                           asp-action="PaymentDetails"
+                                           asp-route-id="@payment.PaymentId">
+                                            #@payment.PaymentId
+                                        </a>
+                                    </td>
                                     <td class="small">@payment.ReceivedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
                                     <td class="small">@payment.MethodText (@payment.AllocatedLessonCount ders)</td>
                                     <td class="fw-semibold text-success">@payment.Amount.ToString("N2") ₺</td>

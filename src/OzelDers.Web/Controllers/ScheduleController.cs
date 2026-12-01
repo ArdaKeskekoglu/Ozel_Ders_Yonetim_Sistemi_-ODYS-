@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OzelDers.Web.Domain.Enums;
 using OzelDers.Web.Services.Abstractions;
 using OzelDers.Web.ViewModels.Schedule;
 
@@ -571,5 +572,92 @@ public class ScheduleController : Controller
             cancellationToken);
 
         return View(viewModel);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> PaymentHistory(
+        int? studentId = null,
+        DateOnly? startDate = null,
+        DateOnly? endDate = null,
+        PaymentMethod? method = null,
+        bool includeVoided = true,
+        CancellationToken cancellationToken = default)
+    {
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var viewModel = await _paymentService.GetPaymentHistoryAsync(
+            teacherId,
+            studentId,
+            startDate,
+            endDate,
+            method,
+            includeVoided,
+            cancellationToken);
+
+        return View(viewModel);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> PaymentDetails(
+        int id,
+        CancellationToken cancellationToken = default)
+    {
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var viewModel = await _paymentService.GetPaymentDetailsAsync(
+            teacherId,
+            id,
+            cancellationToken);
+
+        if (viewModel is null)
+        {
+            return NotFound();
+        }
+
+        return View(viewModel);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> VoidPayment(
+        VoidPaymentInputViewModel model,
+        CancellationToken cancellationToken = default)
+    {
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var result = await _paymentService.VoidPaymentAsync(
+            teacherId,
+            model,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            TempData["ErrorMessage"] = result.Errors.FirstOrDefault() ?? "Ödeme kaydı iptal edilemedi.";
+        }
+        else
+        {
+            TempData["SuccessMessage"] = result.InfoMessage;
+        }
+
+        return RedirectToAction(nameof(PaymentDetails), new { id = model.PaymentId });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CorrectPayment(
+        CorrectPaymentInputViewModel model,
+        CancellationToken cancellationToken = default)
+    {
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var result = await _paymentService.CorrectPaymentAsync(
+            teacherId,
+            model,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            TempData["ErrorMessage"] = result.Errors.FirstOrDefault() ?? "Ödeme kaydı düzeltilemedi.";
+            return RedirectToAction(nameof(PaymentDetails), new { id = model.PaymentId });
+        }
+
+        TempData["SuccessMessage"] = result.InfoMessage;
+        return RedirectToAction(nameof(PaymentDetails), new { id = result.Payment?.Id ?? model.PaymentId });
     }
 }

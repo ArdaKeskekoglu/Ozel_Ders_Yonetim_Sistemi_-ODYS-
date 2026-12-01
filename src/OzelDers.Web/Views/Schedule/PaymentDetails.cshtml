@@ -1,0 +1,240 @@
+@model PaymentDetailsViewModel
+@{
+    var payment = Model.Payment;
+    ViewData["Title"] = $"Tahsilat #{payment.PaymentId} — Ödeme Detayı ve Kontrollü Düzeltme";
+}
+
+<!-- Üst Başlık ve Özet (FR-080, FR-081, BR-09) -->
+<section class="odys-card p-4 mb-4">
+    <div class="d-flex flex-column flex-lg-row justify-content-between align-items-start align-items-lg-center gap-3">
+        <div>
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <span class="odys-status-pill @(payment.IsVoided ? "odys-status-muted" : "odys-status-active")">
+                    @(payment.IsVoided ? "İptal Edilmiş Tahsilat" : "Aktif Tahsilat")
+                </span>
+                <span class="badge bg-primary-subtle text-primary-emphasis rounded-pill px-3 py-1">
+                    Tahsilat #@payment.PaymentId
+                </span>
+            </div>
+            <h1 class="h4 fw-bold mb-1">
+                @payment.StudentFullName — @payment.Amount.ToString("N2") ₺ (@payment.MethodText)
+            </h1>
+            <p class="small text-muted mb-0">
+                Tahsilat zamanı: <strong>@payment.ReceivedAtLocal.ToString("dd.MM.yyyy HH:mm")</strong>
+                @if (!string.IsNullOrWhiteSpace(payment.Note))
+                {
+                    <span> • Not: @payment.Note</span>
+                }
+            </p>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <a class="btn btn-outline-secondary odys-touch-target px-3"
+               asp-controller="Schedule"
+               asp-action="PaymentHistory">
+                ← Ödeme Geçmişi
+            </a>
+            <a class="btn btn-outline-primary odys-touch-target px-3"
+               asp-controller="Students"
+               asp-action="Details"
+               asp-route-id="@payment.StudentId">
+                Öğrenci Kartı
+            </a>
+        </div>
+    </div>
+
+    @if (payment.IsVoided)
+    {
+        <div class="alert alert-danger mt-3 mb-0 small" role="alert">
+            <strong>Bu tahsilat kaydı iptal edilmiştir (Void).</strong>
+            @if (payment.VoidedAtUtc.HasValue)
+            {
+                <span> İptal zamanı: @payment.VoidedAtUtc.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm").</span>
+            }
+            @if (!string.IsNullOrWhiteSpace(payment.VoidReason))
+            {
+                <div class="mt-1">Gerekçe: @payment.VoidReason</div>
+            }
+        </div>
+    }
+</section>
+
+<!-- Dağıtılan Ders Tahakkukları -->
+<section class="odys-card p-4 mb-4" aria-label="Tahsilatın Dağıtıldığı Dersler">
+    <h2 class="h5 fw-bold mb-3">Bu Tahsilatın Dağıtıldığı Ders Tahakkukları</h2>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th scope="col">Ders Tarihi &amp; Saat</th>
+                    <th scope="col">Ders Türü</th>
+                    <th scope="col">Ders Tahakkuk Tutarı</th>
+                    <th scope="col">Bu Ödemeden Ayrılan</th>
+                    <th scope="col" class="text-end">Ders Detayı</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var alloc in payment.Allocations)
+                {
+                    <tr>
+                        <td class="fw-semibold">@alloc.LessonDate.ToString("dd.MM.yyyy") • @alloc.TimeRangeText</td>
+                        <td><span class="odys-student-subject">@alloc.SubjectName</span></td>
+                        <td>@alloc.ChargeAmount.ToString("N2") ₺</td>
+                        <td class="fw-bold @(payment.IsVoided ? "text-muted text-decoration-line-through" : "text-success")">
+                            @alloc.AllocatedAmount.ToString("N2") ₺
+                        </td>
+                        <td class="text-end">
+                            @if (alloc.LessonId > 0)
+                            {
+                                <a class="btn btn-outline-primary btn-sm px-3"
+                                   asp-controller="Schedule"
+                                   asp-action="Details"
+                                   asp-route-id="@alloc.LessonId">
+                                    Derse Git
+                                </a>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@if (!payment.IsVoided)
+{
+    <!-- Kontrollü Düzeltme ve İptal Formları (FR-080, FR-081, BR-07, BR-09) -->
+    <div class="row g-4 mb-4">
+        <div class="col-12 col-lg-7">
+            <section class="odys-card p-4 h-100" aria-label="Kontrollü Ödeme Düzeltme">
+                <h2 class="h5 fw-bold mb-1">Kontrollü Ödeme Düzeltme (FR-080)</h2>
+                <p class="small text-muted mb-3">
+                    Yalnızca yöntem veya notu değiştirirseniz mevcut kayıt güncellenir. Tutarı değiştirirseniz eski kayıt gerekçesiyle iptal edilir ve yeni tutar bağlı ders tahakkuklarına (maks. <strong>@Model.MaxCorrectableAmount.ToString("N2") ₺</strong>) yeniden dağıtılır.
+                </p>
+
+                <form asp-controller="Schedule" asp-action="CorrectPayment" method="post" class="row g-3">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="PaymentId" value="@payment.PaymentId" />
+
+                    <div class="col-12 col-sm-6">
+                        <label for="NewAmount" class="form-label small fw-semibold">Düzeltilmiş Tutar (₺)</label>
+                        <input type="number"
+                               id="NewAmount"
+                               name="NewAmount"
+                               step="0.01"
+                               min="0.01"
+                               max="@Model.MaxCorrectableAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
+                               value="@payment.Amount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
+                               required
+                               class="form-control odys-touch-target fw-semibold" />
+                    </div>
+
+                    <div class="col-12 col-sm-6">
+                        <label for="NewMethod" class="form-label small fw-semibold">Ödeme Yöntemi</label>
+                        <select id="NewMethod" name="NewMethod" class="form-select odys-touch-target">
+                            <option value="@PaymentMethod.Cash" selected="@(payment.Method == PaymentMethod.Cash)">Nakit</option>
+                            <option value="@PaymentMethod.BankTransfer" selected="@(payment.Method == PaymentMethod.BankTransfer)">Havale / EFT / FAST</option>
+                            <option value="@PaymentMethod.Card" selected="@(payment.Method == PaymentMethod.Card)">Kart</option>
+                            <option value="@PaymentMethod.Other" selected="@(payment.Method == PaymentMethod.Other)">Diğer</option>
+                        </select>
+                    </div>
+
+                    <div class="col-12">
+                        <label for="NewNote" class="form-label small fw-semibold">Tahsilat Notu (İsteğe Bağlı)</label>
+                        <input type="text"
+                               id="NewNote"
+                               name="NewNote"
+                               value="@payment.Note"
+                               maxlength="500"
+                               class="form-control odys-touch-target" />
+                    </div>
+
+                    <div class="col-12">
+                        <label for="CorrectionReason" class="form-label small fw-semibold">Düzeltme Gerekçesi (Zorunlu — Denetim İzi)</label>
+                        <input type="text"
+                               id="CorrectionReason"
+                               name="Reason"
+                               minlength="3"
+                               maxlength="500"
+                               required
+                               class="form-control odys-touch-target"
+                               placeholder="Örn: Tutar yanlış girilmişti / Yöntem Nakit yerine EFT olarak düzeltildi..." />
+                    </div>
+
+                    <div class="col-12 d-flex justify-content-end">
+                        <button type="submit" class="btn btn-primary odys-touch-target px-4 fw-semibold">
+                            Düzeltmeyi Kaydet
+                        </button>
+                    </div>
+                </form>
+            </section>
+        </div>
+
+        <div class="col-12 col-lg-5">
+            <section class="odys-card p-4 h-100 border-danger-subtle" aria-label="Tahsilatı İptal Et">
+                <h2 class="h5 fw-bold text-danger mb-1">Tahsilatı İptal Et (Void)</h2>
+                <p class="small text-muted mb-3">
+                    Hatalı girilen bu tahsilatı tamamen geri almak için gerekçe yazarak iptal edebilirsiniz. Kayıt veritabanından silinmez; iptal durumu ve gerekçesi denetim izinde saklanır, ilgili ders borçları yeniden açılır.
+                </p>
+
+                <form asp-controller="Schedule" asp-action="VoidPayment" method="post" class="d-flex flex-column gap-3">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="PaymentId" value="@payment.PaymentId" />
+
+                    <div>
+                        <label for="VoidReason" class="form-label small fw-semibold">İptal Gerekçesi (Zorunlu)</label>
+                        <textarea id="VoidReason"
+                                  name="Reason"
+                                  rows="3"
+                                  minlength="3"
+                                  maxlength="500"
+                                  required
+                                  class="form-control"
+                                  placeholder="Örn: Yanlış öğrenciye kaydedildi / Mükerrer tahsilat girişi..."></textarea>
+                    </div>
+
+                    <button type="submit" class="btn btn-outline-danger odys-touch-target fw-semibold">
+                        Tahsilat #@payment.PaymentId Kaydını İptal Et
+                    </button>
+                </form>
+            </section>
+        </div>
+    </div>
+}
+
+<!-- Bu Ödemeye Ait Denetim Geçmişi (FR-081, BR-09) -->
+<section class="odys-card p-4" aria-label="Tahsilat Denetim Geçmişi">
+    <h2 class="h5 fw-bold mb-3">Tahsilat #@payment.PaymentId Denetim Geçmişi</h2>
+    @if (Model.AuditLogs.Count == 0)
+    {
+        <div class="p-3 rounded-3 bg-light border text-muted small">
+            Bu tahsilat kaydı üzerinde henüz bir düzeltme veya iptal işlemi yapılmamıştır.
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th scope="col">Zaman</th>
+                        <th scope="col">İşlem</th>
+                        <th scope="col">Değişiklik Özeti</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var log in Model.AuditLogs)
+                    {
+                        <tr>
+                            <td class="small text-nowrap">@log.OccurredAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
+                            <td>
+                                <span class="badge rounded-pill @log.ActionBadgeCssClass">@log.ActionBadgeText</span>
+                            </td>
+                            <td class="small">@log.ChangeSummary</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

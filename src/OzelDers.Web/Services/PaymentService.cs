@@ -508,6 +508,518 @@ public class PaymentService : IPaymentService
         };
     }
 
+    public async Task<PaymentHistoryViewModel> GetPaymentHistoryAsync(
+        string teacherId,
+        int? studentId = null,
+        DateOnly? startDate = null,
+        DateOnly? endDate = null,
+        PaymentMethod? method = null,
+        bool includeVoided = true,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(teacherId))
+        {
+            throw new UnauthorizedAccessException("Ödeme geçmişini görüntülemek için öğretmen oturumu gereklidir.");
+        }
+
+        var availableStudents = await _dbContext.Students
+            .AsNoTracking()
+            .Where(s => s.TeacherId == teacherId)
+            .OrderBy(s => s.IsArchived)
+            .ThenBy(s => s.FirstName)
+            .ThenBy(s => s.LastName)
+            .Select(s => new PaymentStudentFilterOptionViewModel
+            {
+                StudentId = s.Id,
+                FullName = s.FirstName + " " + s.LastName,
+                IsArchived = s.IsArchived
+            })
+            .ToListAsync(cancellationToken);
+
+        var query = _dbContext.Payments
+            .AsNoTracking()
+            .Include(p => p.Student)
+            .Include(p => p.Allocations)
+            .ThenInclude(a => a.LessonCharge)
+            .ThenInclude(lc => lc!.Lesson)
+            .ThenInclude(l => l!.StudentSubject)
+            .ThenInclude(ss => ss!.Subject)
+            .Where(p => p.TeacherId == teacherId);
+
+        if (studentId.HasValue && studentId.Value > 0)
+        {
+            var targetStudentId = studentId.Value;
+            query = query.Where(p => p.StudentId == targetStudentId);
+        }
+
+        if (startDate.HasValue)
+        {
+            var startLocal = startDate.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+            var startUtc = TimeZoneInfo.ConvertTimeToUtc(startLocal, _timeZone);
+            query = query.Where(p => p.ReceivedAtUtc >= startUtc);
+        }
+
+        if (endDate.HasValue)
+        {
+            var endExclusiveLocal = endDate.Value.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+            var endExclusiveUtc = TimeZoneInfo.ConvertTimeToUtc(endExclusiveLocal, _timeZone);
+            query = query.Where(p => p.ReceivedAtUtc < endExclusiveUtc);
+        }
+
+        if (method.HasValue)
+        {
+            var targetMethod = method.Value;
+            query = query.Where(p => p.Method == targetMethod);
+        }
+
+        if (!includeVoided)
+        {
+            query = query.Where(p => !p.VoidedAtUtc.HasValue);
+        }
+
+        var rawPayments = await query
+            .OrderByDescending(p => p.ReceivedAtUtc)
+            .ThenByDescending(p => p.Id)
+            .ToListAsync(cancellationToken);
+
+        var paymentItems = rawPayments
+            .Select(MapToPaymentHistoryItem)
+            .ToList();
+
+        var activeItems = paymentItems.Where(p => !p.IsVoided).ToList();
+
+        var recentAuditLogs = await _dbContext.AuditLogs
+            .AsNoTracking()
+            .Where(a => a.TeacherId == teacherId && a.EntityType == "Payment")
+            .OrderByDescending(a => a.OccurredAtUtc)
+            .ThenByDescending(a => a.Id)
+            .Take(25)
+            .Select(a => new PaymentAuditLogItemViewModel
+            {
+                Id = a.Id,
+                EntityId = a.EntityId,
+                Action = a.Action,
+                OccurredAtUtc = a.OccurredAtUtc,
+                ChangeSummary = a.ChangeSummary
+            })
+            .ToListAsync(cancellationToken);
+
+        return new PaymentHistoryViewModel
+        {
+            StudentId = studentId,
+            StartDate = startDate,
+            EndDate = endDate,
+            Method = method,
+            IncludeVoided = includeVoided,
+            FilteredActiveTotalAmount = decimal.Round(activeItems.Sum(p => p.Amount), 2),
+            FilteredActiveCount = activeItems.Count,
+            FilteredVoidedCount = paymentItems.Count - activeItems.Count,
+            AvailableStudents = availableStudents,
+            Payments = paymentItems,
+            RecentAuditLogs = recentAuditLogs
+        };
+    }
+
+    public async Task<PaymentDetailsViewModel?> GetPaymentDetailsAsync(
+        string teacherId,
+        int paymentId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(teacherId))
+        {
+            throw new UnauthorizedAccessException("Ödeme detayını görüntülemek için öğretmen oturumu gereklidir.");
+        }
+
+        var payment = await _dbContext.Payments
+            .AsNoTracking()
+            .Include(p => p.Student)
+            .Include(p => p.Allocations)
+            .ThenInclude(a => a.LessonCharge)
+            .ThenInclude(lc => lc!.PaymentAllocations)
+            .ThenInclude(pa => pa.Payment)
+            .Include(p => p.Allocations)
+            .ThenInclude(a => a.LessonCharge)
+            .ThenInclude(lc => lc!.Lesson)
+            .ThenInclude(l => l!.StudentSubject)
+            .ThenInclude(ss => ss!.Subject)
+            .FirstOrDefaultAsync(
+                p => p.Id == paymentId && p.TeacherId == teacherId,
+                cancellationToken);
+
+        if (payment is null)
+        {
+            return null;
+        }
+
+        decimal maxCorrectable = 0m;
+        foreach (var alloc in payment.Allocations)
+        {
+            if (alloc.LessonCharge is null || alloc.LessonCharge.State != LessonChargeState.Active)
+            {
+                continue;
+            }
+
+            var otherActivePaid = alloc.LessonCharge.PaymentAllocations
+                .Where(pa => pa.PaymentId != payment.Id && pa.Payment is not null && !pa.Payment.VoidedAtUtc.HasValue)
+                .Sum(pa => pa.Amount);
+
+            var capacity = Math.Max(0m, decimal.Round(alloc.LessonCharge.Amount - otherActivePaid, 2));
+            maxCorrectable += capacity;
+        }
+
+        var auditLogs = await _dbContext.AuditLogs
+            .AsNoTracking()
+            .Where(a => a.TeacherId == teacherId && a.EntityType == "Payment" && a.EntityId == paymentId)
+            .OrderByDescending(a => a.OccurredAtUtc)
+            .ThenByDescending(a => a.Id)
+            .Select(a => new PaymentAuditLogItemViewModel
+            {
+                Id = a.Id,
+                EntityId = a.EntityId,
+                Action = a.Action,
+                OccurredAtUtc = a.OccurredAtUtc,
+                ChangeSummary = a.ChangeSummary
+            })
+            .ToListAsync(cancellationToken);
+
+        return new PaymentDetailsViewModel
+        {
+            Payment = MapToPaymentHistoryItem(payment),
+            MaxCorrectableAmount = decimal.Round(maxCorrectable, 2),
+            AuditLogs = auditLogs
+        };
+    }
+
+    public async Task<PaymentOperationResult> VoidPaymentAsync(
+        string teacherId,
+        VoidPaymentInputViewModel model,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+
+        if (string.IsNullOrWhiteSpace(teacherId))
+        {
+            return Fail("Öğretmen kimliği doğrulanamadı.");
+        }
+
+        var trimmedReason = model.Reason?.Trim() ?? string.Empty;
+        if (trimmedReason.Length < 3 || trimmedReason.Length > 500)
+        {
+            return Fail("Ödeme iptal gerekçesi en az 3, en fazla 500 karakter olmalıdır.");
+        }
+
+        return await ExecuteTeacherAtomicPaymentWriteAsync(
+            teacherId,
+            async ct =>
+            {
+                var payment = await _dbContext.Payments
+                    .Include(p => p.Student)
+                    .Include(p => p.Allocations)
+                    .FirstOrDefaultAsync(
+                        p => p.Id == model.PaymentId && p.TeacherId == teacherId,
+                        ct);
+
+                if (payment is null)
+                {
+                    return Fail("İptal edilmek istenen tahsilat kaydı bulunamadı veya hesabınıza ait değil.");
+                }
+
+                if (payment.VoidedAtUtc.HasValue)
+                {
+                    return Fail("Bu tahsilat kaydı zaten iptal edilmiş durumda.");
+                }
+
+                var utcNow = DateTime.UtcNow;
+                payment.VoidedAtUtc = utcNow;
+                payment.VoidReason = trimmedReason;
+
+                var studentName = payment.Student?.FullName ?? $"Öğrenci #{payment.StudentId}";
+                var summary = $"Tahsilat #{payment.Id} ({payment.Amount:N2} ₺, {GetPaymentMethodText(payment.Method)}, {payment.Allocations.Count} ders dağıtımı) iptal edildi. Gerekçe: {trimmedReason}";
+
+                _dbContext.AuditLogs.Add(new AuditLog
+                {
+                    TeacherId = teacherId,
+                    ActorId = teacherId,
+                    EntityType = "Payment",
+                    EntityId = payment.Id,
+                    Action = "PaymentVoided",
+                    OccurredAtUtc = utcNow,
+                    ChangeSummary = TruncateText(summary, 1000)
+                });
+
+                await _dbContext.SaveChangesAsync(ct);
+
+                return new PaymentOperationResult(
+                    true,
+                    payment,
+                    $"{studentName} için #{payment.Id} numaralı ({payment.Amount:N2} ₺) tahsilat iptal edildi; ilgili ders borçları geri açıldı ve denetim izi kaydedildi.",
+                    Array.Empty<string>());
+            },
+            cancellationToken);
+    }
+
+    public async Task<PaymentOperationResult> CorrectPaymentAsync(
+        string teacherId,
+        CorrectPaymentInputViewModel model,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+
+        if (string.IsNullOrWhiteSpace(teacherId))
+        {
+            return Fail("Öğretmen kimliği doğrulanamadı.");
+        }
+
+        var trimmedReason = model.Reason?.Trim() ?? string.Empty;
+        if (trimmedReason.Length < 3 || trimmedReason.Length > 500)
+        {
+            return Fail("Düzeltme gerekçesi en az 3, en fazla 500 karakter olmalıdır.");
+        }
+
+        var newAmount = decimal.Round(model.NewAmount, 2);
+        if (newAmount <= 0m)
+        {
+            return Fail("Düzeltilmiş tahsilat tutarı 0'dan büyük olmalıdır.");
+        }
+
+        var normalizedNewNote = string.IsNullOrWhiteSpace(model.NewNote) ? null : model.NewNote.Trim();
+        if (normalizedNewNote is not null && normalizedNewNote.Length > 500)
+        {
+            return Fail("Tahsilat notu en fazla 500 karakter olabilir.");
+        }
+
+        return await ExecuteTeacherAtomicPaymentWriteAsync(
+            teacherId,
+            async ct =>
+            {
+                var payment = await _dbContext.Payments
+                    .Include(p => p.Student)
+                    .Include(p => p.Allocations)
+                    .ThenInclude(a => a.LessonCharge)
+                    .ThenInclude(lc => lc!.PaymentAllocations)
+                    .ThenInclude(pa => pa.Payment)
+                    .Include(p => p.Allocations)
+                    .ThenInclude(a => a.LessonCharge)
+                    .ThenInclude(lc => lc!.Lesson)
+                    .FirstOrDefaultAsync(
+                        p => p.Id == model.PaymentId && p.TeacherId == teacherId,
+                        ct);
+
+                if (payment is null)
+                {
+                    return Fail("Düzeltilmek istenen tahsilat kaydı bulunamadı veya hesabınıza ait değil.");
+                }
+
+                if (payment.VoidedAtUtc.HasValue)
+                {
+                    return Fail("İptal edilmiş bir tahsilat kaydı üzerinde düzeltme yapılamaz.");
+                }
+
+                var utcNow = DateTime.UtcNow;
+                var studentName = payment.Student?.FullName ?? $"Öğrenci #{payment.StudentId}";
+
+                // Durum 1: Tutar değişmedi, yalnızca ödeme yöntemi veya not güncelleniyor
+                if (newAmount == payment.Amount)
+                {
+                    if (model.NewMethod == payment.Method && string.Equals(normalizedNewNote, payment.Note, StringComparison.Ordinal))
+                    {
+                        return Fail("Ödeme kaydında herhangi bir değişiklik yapılmadı.");
+                    }
+
+                    var oldMethodText = GetPaymentMethodText(payment.Method);
+                    var newMethodText = GetPaymentMethodText(model.NewMethod);
+                    var oldNoteText = string.IsNullOrWhiteSpace(payment.Note) ? "—" : payment.Note;
+                    var newNoteText = string.IsNullOrWhiteSpace(normalizedNewNote) ? "—" : normalizedNewNote;
+
+                    payment.Method = model.NewMethod;
+                    payment.Note = normalizedNewNote;
+
+                    var metadataSummary =
+                        $"Tahsilat #{payment.Id} ({payment.Amount:N2} ₺) bilgileri güncellendi. Yöntem: {oldMethodText} → {newMethodText}, Not: '{oldNoteText}' → '{newNoteText}'. Gerekçe: {trimmedReason}";
+
+                    _dbContext.AuditLogs.Add(new AuditLog
+                    {
+                        TeacherId = teacherId,
+                        ActorId = teacherId,
+                        EntityType = "Payment",
+                        EntityId = payment.Id,
+                        Action = "PaymentMetadataUpdated",
+                        OccurredAtUtc = utcNow,
+                        ChangeSummary = TruncateText(metadataSummary, 1000)
+                    });
+
+                    await _dbContext.SaveChangesAsync(ct);
+
+                    return new PaymentOperationResult(
+                        true,
+                        payment,
+                        $"{studentName} için #{payment.Id} numaralı tahsilat bilgileri güncellendi ve denetim izi kaydedildi.",
+                        Array.Empty<string>());
+                }
+
+                // Durum 2: Tutar değişti -> Eski ödeme iptal (Void) edilir, yeni tutar aynı tahakkuklara BR-07 sınırları içinde yeniden dağıtılır
+                var targetCharges = payment.Allocations
+                    .Where(a => a.LessonCharge is not null && a.LessonCharge.State == LessonChargeState.Active)
+                    .Select(a => a.LessonCharge!)
+                    .DistinctBy(lc => lc.Id)
+                    .OrderBy(lc => lc.Lesson?.StartUtc ?? DateTime.MinValue)
+                    .ThenBy(lc => lc.Id)
+                    .ToList();
+
+                var chargeCapacities = new List<(LessonCharge Charge, decimal AvailableCapacity)>();
+                foreach (var charge in targetCharges)
+                {
+                    var otherActivePaid = charge.PaymentAllocations
+                        .Where(pa => pa.PaymentId != payment.Id && pa.Payment is not null && !pa.Payment.VoidedAtUtc.HasValue)
+                        .Sum(pa => pa.Amount);
+
+                    var capacity = Math.Max(0m, decimal.Round(charge.Amount - otherActivePaid, 2));
+                    if (capacity > 0m)
+                    {
+                        chargeCapacities.Add((charge, capacity));
+                    }
+                }
+
+                var maxCorrectable = decimal.Round(chargeCapacities.Sum(c => c.AvailableCapacity), 2);
+                if (newAmount > maxCorrectable)
+                {
+                    return Fail($"Düzeltilmiş tutar ({newAmount:N2} ₺), bağlı ders tahakkuklarının toplam açık kapasitesini ({maxCorrectable:N2} ₺) aşamaz (BR-07).");
+                }
+
+                payment.VoidedAtUtc = utcNow;
+                payment.VoidReason = TruncateText($"Düzeltme nedeniyle iptal ({payment.Amount:N2} ₺ → {newAmount:N2} ₺): {trimmedReason}", 500);
+
+                var replacementPayment = new Payment
+                {
+                    TeacherId = teacherId,
+                    StudentId = payment.StudentId,
+                    Amount = newAmount,
+                    ReceivedAtUtc = payment.ReceivedAtUtc,
+                    Method = model.NewMethod,
+                    Note = normalizedNewNote ?? $"Tahsilat #{payment.Id} düzeltmesi: {trimmedReason}"
+                };
+
+                var remainingToAllocate = newAmount;
+                foreach (var (charge, capacity) in chargeCapacities)
+                {
+                    if (remainingToAllocate <= 0m)
+                    {
+                        break;
+                    }
+
+                    var allocated = Math.Min(capacity, remainingToAllocate);
+                    replacementPayment.Allocations.Add(new PaymentAllocation
+                    {
+                        Payment = replacementPayment,
+                        LessonChargeId = charge.Id,
+                        Amount = allocated
+                    });
+                    remainingToAllocate = decimal.Round(remainingToAllocate - allocated, 2);
+                }
+
+                _dbContext.Payments.Add(replacementPayment);
+                await _dbContext.SaveChangesAsync(ct);
+
+                var oldCorrectionSummary =
+                    $"Tahsilat #{payment.Id} ({payment.Amount:N2} ₺, {GetPaymentMethodText(payment.Method)}) düzeltme ile iptal edilip yeni Tahsilat #{replacementPayment.Id} ({newAmount:N2} ₺, {GetPaymentMethodText(model.NewMethod)}) oluşturuldu. Gerekçe: {trimmedReason}";
+
+                var newCorrectionSummary =
+                    $"Tahsilat #{payment.Id} ({payment.Amount:N2} ₺) kaydının düzeltmesi olarak #{replacementPayment.Id} ({newAmount:N2} ₺, {GetPaymentMethodText(model.NewMethod)}, {replacementPayment.Allocations.Count} ders dağıtımı) oluşturuldu. Gerekçe: {trimmedReason}";
+
+                _dbContext.AuditLogs.AddRange(
+                    new AuditLog
+                    {
+                        TeacherId = teacherId,
+                        ActorId = teacherId,
+                        EntityType = "Payment",
+                        EntityId = payment.Id,
+                        Action = "PaymentCorrected",
+                        OccurredAtUtc = utcNow,
+                        ChangeSummary = TruncateText(oldCorrectionSummary, 1000)
+                    },
+                    new AuditLog
+                    {
+                        TeacherId = teacherId,
+                        ActorId = teacherId,
+                        EntityType = "Payment",
+                        EntityId = replacementPayment.Id,
+                        Action = "PaymentCorrected",
+                        OccurredAtUtc = utcNow,
+                        ChangeSummary = TruncateText(newCorrectionSummary, 1000)
+                    });
+
+                await _dbContext.SaveChangesAsync(ct);
+
+                return new PaymentOperationResult(
+                    true,
+                    replacementPayment,
+                    $"{studentName} için #{payment.Id} numaralı tahsilat ({payment.Amount:N2} ₺ → {newAmount:N2} ₺) kontrollü şekilde düzeltildi; yeni tahsilat #{replacementPayment.Id} olarak kaydedildi ve denetim izi oluşturuldu.",
+                    Array.Empty<string>());
+            },
+            cancellationToken);
+    }
+
+    private PaymentHistoryItemViewModel MapToPaymentHistoryItem(Payment p)
+    {
+        var receivedUtc = DateTime.SpecifyKind(p.ReceivedAtUtc, DateTimeKind.Utc);
+        var receivedLocal = TimeZoneInfo.ConvertTimeFromUtc(receivedUtc, _timeZone);
+
+        var allocatedLessons = p.Allocations
+            .OrderBy(a => a.LessonCharge?.Lesson?.StartUtc ?? DateTime.MinValue)
+            .ThenBy(a => a.Id)
+            .Select(a =>
+            {
+                var lesson = a.LessonCharge?.Lesson;
+                var startLocal = lesson is not null
+                    ? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(lesson.StartUtc, DateTimeKind.Utc), _timeZone)
+                    : receivedLocal;
+                var endLocal = lesson is not null
+                    ? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(lesson.EndUtc, DateTimeKind.Utc), _timeZone)
+                    : receivedLocal;
+
+                return new PaymentAllocatedLessonItemViewModel
+                {
+                    AllocationId = a.Id,
+                    LessonChargeId = a.LessonChargeId,
+                    LessonId = lesson?.Id ?? 0,
+                    SubjectName = lesson?.StudentSubject?.Subject?.Name ?? "Ders",
+                    LessonDate = DateOnly.FromDateTime(startLocal),
+                    TimeRangeText = $"{startLocal:HH:mm} – {endLocal:HH:mm}",
+                    ChargeAmount = a.LessonCharge?.Amount ?? a.Amount,
+                    AllocatedAmount = a.Amount
+                };
+            })
+            .ToList();
+
+        return new PaymentHistoryItemViewModel
+        {
+            PaymentId = p.Id,
+            StudentId = p.StudentId,
+            StudentFullName = p.Student?.FullName ?? $"Öğrenci #{p.StudentId}",
+            Amount = p.Amount,
+            ReceivedAtUtc = receivedUtc,
+            ReceivedAtLocal = receivedLocal,
+            Method = p.Method,
+            Note = p.Note,
+            IsVoided = p.VoidedAtUtc.HasValue,
+            VoidedAtUtc = p.VoidedAtUtc,
+            VoidReason = p.VoidReason,
+            Allocations = allocatedLessons
+        };
+    }
+
+    private static string GetPaymentMethodText(PaymentMethod method) =>
+        method switch
+        {
+            PaymentMethod.Cash => "Nakit",
+            PaymentMethod.BankTransfer => "Havale / EFT",
+            PaymentMethod.Card => "Kart",
+            _ => "Diğer"
+        };
+
+    private static string TruncateText(string value, int maxLength) =>
+        value.Length <= maxLength ? value : value[..maxLength];
+
     private async Task<PaymentOperationResult> RecordLessonPaymentInternalAsync(
         string teacherId,
         int lessonId,
