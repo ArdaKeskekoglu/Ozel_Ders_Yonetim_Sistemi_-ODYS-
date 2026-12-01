@@ -396,10 +396,57 @@
     </div>
     <div class="col-12 col-lg-6">
         <section class="odys-card p-4 h-100" aria-label="Ödeme Geçmişi ve Bakiye Durumu">
-            <h2 class="h6 fw-bold mb-2">Ödeme Geçmişi ve Toplam Bakiye</h2>
-            <p class="small text-muted mb-0">
-                Yoklama, ders ücret tahakkuku ve tahsilat takibi (Faz 24–31) etkinleştirildiğinde öğrencinin ödeme hareketleri ve kalan borç/alacak bakiyesi bu bölümde görüntülenecektir.
-            </p>
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <div>
+                    <h2 class="h6 fw-bold mb-0">Ödeme Geçmişi ve Toplam Bakiye (FR-020, FR-075)</h2>
+                    <div class="small text-muted">
+                        Tahakkuk: <strong>@Model.TotalAccruedAmount.ToString("N2") ₺</strong> •
+                        Ödenen: <strong class="text-success">@Model.TotalPaidAmount.ToString("N2") ₺</strong> •
+                        Kalan Borç: <strong class="@(Model.RemainingBalance > 0m ? "text-danger" : "text-success")">@Model.RemainingBalance.ToString("N2") ₺</strong>
+                    </div>
+                </div>
+                <a class="btn btn-outline-success btn-sm odys-touch-target px-3 fw-semibold"
+                   asp-controller="Schedule"
+                   asp-action="StudentBatchPayment"
+                   asp-route-studentId="@Model.Id">
+                    + Tahsilat
+                </a>
+            </div>
+
+            @if (Model.RecentPayments.Count == 0)
+            {
+                <div class="p-3 rounded-3 bg-light border text-muted small">
+                    Bu öğrenci için henüz kaydedilmiş bir tahsilat (ödeme) hareketi bulunmuyor.
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th scope="col">#</th>
+                                <th scope="col">Tarih</th>
+                                <th scope="col">Yöntem</th>
+                                <th scope="col">Tutar</th>
+                                <th scope="col">Not</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var payment in Model.RecentPayments)
+                            {
+                                <tr class="@(payment.IsVoided ? "text-muted text-decoration-line-through" : "")">
+                                    <td class="fw-semibold">#@payment.PaymentId</td>
+                                    <td class="small">@payment.ReceivedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
+                                    <td class="small">@payment.MethodText (@payment.AllocatedLessonCount ders)</td>
+                                    <td class="fw-semibold text-success">@payment.Amount.ToString("N2") ₺</td>
+                                    <td class="small text-muted">@(string.IsNullOrWhiteSpace(payment.Note) ? "—" : payment.Note)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
         </section>
     </div>
 </div>

@@ -1,0 +1,212 @@
+@model TeacherReceivablesSummaryViewModel
+@{
+    ViewData["Title"] = "Öğrenci Bakiyeleri ve Toplam Alacaklar";
+}
+
+<!-- Üst Başlık ve Genel Finansal Bakiye Kartları (FR-075, FR-078, FR-079, FR-135) -->
+<section class="odys-card p-4 mb-4">
+    <div class="d-flex flex-column flex-xl-row justify-content-between align-items-start align-items-xl-center gap-3">
+        <div>
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <span class="odys-status-pill odys-status-active">Bakiye &amp; Alacak Yönetimi</span>
+                <span class="badge bg-primary-subtle text-primary-emphasis rounded-pill px-3 py-1">
+                    Tahakkuk − Tahsilat = Kalan Alacak
+                </span>
+            </div>
+            <div class="d-flex align-items-center gap-1">
+                <h1 class="h4 fw-bold mb-0">Öğrenci Borç Bakiyeleri ve Toplam Alacaklar</h1>
+                @await Html.PartialAsync("_InfoPopover", new KeyValuePair<string, string>(
+                    "Bakiye ve toplam alacak hesabı",
+                    "Her öğrencinin kalan borcu; gerçekleşen veya öğretmen kararıyla ücretlendirilen aktif ders tahakkuklarının toplamından (Tahakkuk), alınan aktif ödemelerin (Tahsilat) çıkarılmasıyla otomatik hesaplanır (FR-075, FR-078, FR-079)."))
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <a class="btn btn-outline-secondary odys-touch-target px-3"
+               asp-controller="Students"
+               asp-action="Index">
+                Öğrencilerim
+            </a>
+            <a class="btn btn-outline-primary odys-touch-target px-3"
+               asp-controller="Schedule"
+               asp-action="Index">
+                ← Haftalık Takvim
+            </a>
+        </div>
+    </div>
+
+    <hr class="my-3" />
+
+    <!-- 4 Ana Finansal Özet Kartı -->
+    <div class="row g-3">
+        <div class="col-12 col-sm-6 col-lg-3">
+            <div class="p-3 rounded-3 bg-light border h-100">
+                <div class="small text-muted">Toplam Tahakkuk Eden</div>
+                <div class="h5 fw-bold text-primary mb-0">@Model.TotalAccruedAmount.ToString("N2") ₺</div>
+                <div class="small text-muted mt-1">Tüm aktif ders ücret tahakkukları</div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-lg-3">
+            <div class="p-3 rounded-3 bg-light border h-100">
+                <div class="small text-muted">Toplam Tahsilat (FR-078)</div>
+                <div class="h5 fw-bold text-success mb-0">@Model.TotalCollectedAmount.ToString("N2") ₺</div>
+                <div class="small text-muted mt-1">Tahakkuklara dağıtılmış aktif ödemeler</div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-lg-3">
+            <div class="p-3 rounded-3 bg-light border h-100">
+                <div class="small text-muted">Toplam Kalan Alacak (FR-079)</div>
+                <div class="h5 fw-bold @(Model.TotalReceivableAmount > 0m ? "text-danger" : "text-success") mb-0">
+                    @Model.TotalReceivableAmount.ToString("N2") ₺
+                </div>
+                <div class="small text-muted mt-1">@Model.TotalOpenLessonChargesCount açık ders tahakkuku</div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-lg-3">
+            <div class="p-3 rounded-3 bg-light border h-100">
+                <div class="small text-muted">Ödeme Bekleyen Öğrenci (FR-135)</div>
+                <div class="h5 fw-bold @(Model.TotalStudentsWithOpenBalanceCount > 0 ? "text-warning-emphasis" : "text-success") mb-0">
+                    @Model.TotalStudentsWithOpenBalanceCount Öğrenci
+                </div>
+                <div class="small text-muted mt-1">Kalan borç bakiyesi 0 ₺ üzerinde olanlar</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Arama ve Filtre Çubuğu -->
+    <form asp-controller="Schedule" asp-action="Receivables" method="get" class="row g-2 align-items-center mt-3 pt-3 border-top">
+        <div class="col-12 col-md-5">
+            <label for="receivablesSearch" class="visually-hidden">Öğrenci Ara</label>
+            <input type="search"
+                   id="receivablesSearch"
+                   name="searchTerm"
+                   value="@Model.SearchTerm"
+                   class="form-control odys-touch-target"
+                   placeholder="Öğrenci adı veya telefon ile filtrele..." />
+        </div>
+        <div class="col-12 col-md-4">
+            <div class="form-check">
+                <input class="form-check-input"
+                       type="checkbox"
+                       id="onlyWithOpenBalance"
+                       name="onlyWithOpenBalance"
+                       value="true"
+                       checked="@Model.OnlyWithOpenBalance" />
+                <label class="form-check-label small fw-semibold" for="onlyWithOpenBalance">
+                    Yalnızca ödeme bekleyen (açık borcu olan) öğrencileri göster
+                </label>
+            </div>
+        </div>
+        <div class="col-12 col-md-3 d-flex justify-content-md-end gap-2">
+            <button type="submit" class="btn btn-primary odys-touch-target px-3 fw-semibold">
+                Filtrele
+            </button>
+            @if (!string.IsNullOrWhiteSpace(Model.SearchTerm) || Model.OnlyWithOpenBalance)
+            {
+                <a class="btn btn-outline-secondary odys-touch-target px-3"
+                   asp-controller="Schedule"
+                   asp-action="Receivables">
+                    Sıfırla
+                </a>
+            }
+        </div>
+    </form>
+</section>
+
+<!-- Öğrenci Bazlı Bakiye Tablosu -->
+<section class="odys-card p-4" aria-label="Öğrenci Bazlı Bakiye Hesapları">
+    @if (Model.StudentBalances.Count == 0)
+    {
+        <div class="p-4 text-center text-muted small">
+            Belirtilen filtreye uygun öğrenci bakiye kaydı bulunamadı.
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th scope="col">Öğrenci</th>
+                        <th scope="col">Tahakkuk Eden Ders</th>
+                        <th scope="col">Toplam Tahakkuk</th>
+                        <th scope="col">Toplam Tahsilat</th>
+                        <th scope="col">Kalan Borç Bakiyesi</th>
+                        <th scope="col">Son Tahsilat</th>
+                        <th scope="col" class="text-end">İşlemler</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model.StudentBalances)
+                    {
+                        <tr>
+                            <td>
+                                <a class="fw-semibold text-decoration-none"
+                                   asp-controller="Students"
+                                   asp-action="Details"
+                                   asp-route-id="@item.StudentId">
+                                    @item.StudentFullName
+                                </a>
+                                @if (item.IsArchived)
+                                {
+                                    <span class="badge bg-secondary-subtle text-secondary-emphasis rounded-pill ms-1">Arşiv</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(item.PhoneNumber))
+                                {
+                                    <div class="small text-muted">@item.PhoneNumber</div>
+                                }
+                            </td>
+                            <td>
+                                <span class="fw-semibold">@item.AccruedLessonCount ders</span>
+                                @if (item.OpenChargeLessonCount > 0)
+                                {
+                                    <span class="badge bg-warning-subtle text-warning-emphasis rounded-pill ms-1">
+                                        @item.OpenChargeLessonCount açık
+                                    </span>
+                                }
+                            </td>
+                            <td class="fw-semibold">@item.TotalAccruedAmount.ToString("N2") ₺</td>
+                            <td class="text-success fw-semibold">@item.TotalPaidAmount.ToString("N2") ₺</td>
+                            <td>
+                                @if (item.HasOpenBalance)
+                                {
+                                    <span class="fw-bold text-danger">@item.RemainingBalance.ToString("N2") ₺</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-success-subtle text-success-emphasis rounded-pill px-2 py-1">
+                                        0,00 ₺ (Borcu Yok)
+                                    </span>
+                                }
+                            </td>
+                            <td class="small text-muted">
+                                @(item.LastPaymentAtUtc.HasValue
+                                    ? item.LastPaymentAtUtc.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                                    : "—")
+                            </td>
+                            <td class="text-end">
+                                <div class="d-inline-flex flex-wrap justify-content-end gap-1">
+                                    @if (item.HasOpenBalance)
+                                    {
+                                        <a class="btn btn-success btn-sm odys-touch-target px-3 fw-semibold"
+                                           asp-controller="Schedule"
+                                           asp-action="StudentBatchPayment"
+                                           asp-route-studentId="@item.StudentId">
+                                            + Tahsilat Al
+                                        </a>
+                                    }
+                                    <a class="btn btn-outline-primary btn-sm odys-touch-target px-3"
+                                       asp-controller="Students"
+                                       asp-action="Details"
+                                       asp-route-id="@item.StudentId">
+                                        Öğrenci Kartı
+                                    </a>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

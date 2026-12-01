@@ -556,4 +556,20 @@ public class ScheduleController : Controller
         TempData["SuccessMessage"] = result.InfoMessage;
         return RedirectToAction("Details", "Students", new { id = model.StudentId });
     }
+
+    [HttpGet]
+    public async Task<IActionResult> Receivables(
+        string? searchTerm = null,
+        bool onlyWithOpenBalance = false,
+        CancellationToken cancellationToken = default)
+    {
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var viewModel = await _paymentService.GetTeacherReceivablesSummaryAsync(
+            teacherId,
+            searchTerm,
+            onlyWithOpenBalance,
+            cancellationToken);
+
+        return View(viewModel);
+    }
 }

@@ -15,6 +15,11 @@
             <span class="odys-student-count">
                 Arşiv <strong>@Model.ArchivedCount</strong>
             </span>
+            <a class="btn btn-outline-primary odys-touch-target px-3 fw-semibold"
+               asp-controller="Schedule"
+               asp-action="Receivables">
+                Alacak &amp; Bakiyeler
+            </a>
             @if (Model.HasAnyStudents)
             {
                 <a class="btn btn-primary odys-touch-target px-3 fw-semibold odys-students-add"

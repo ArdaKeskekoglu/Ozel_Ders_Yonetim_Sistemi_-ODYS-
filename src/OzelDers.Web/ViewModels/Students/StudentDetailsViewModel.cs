@@ -61,6 +61,11 @@ public class StudentDetailsViewModel
 
     public decimal RemainingBalance => Math.Max(0m, decimal.Round(TotalAccruedAmount - TotalPaidAmount, 2));
 
+    public int OpenChargeCount { get; init; }
+
+    public IReadOnlyList<StudentPaymentSummaryItemViewModel> RecentPayments { get; init; } =
+        Array.Empty<StudentPaymentSummaryItemViewModel>();
+
     public IReadOnlyList<StudentSubjectListItemViewModel> AssignedSubjects { get; init; } =
         Array.Empty<StudentSubjectListItemViewModel>();
 

@@ -371,6 +371,143 @@ public class PaymentService : IPaymentService
             cancellationToken);
     }
 
+    public async Task<TeacherReceivablesSummaryViewModel> GetTeacherReceivablesSummaryAsync(
+        string teacherId,
+        string? searchTerm = null,
+        bool onlyWithOpenBalance = false,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(teacherId))
+        {
+            throw new UnauthorizedAccessException("Alacak ve bakiye özetini görüntülemek için öğretmen oturumu gereklidir.");
+        }
+
+        var normalizedSearch = string.IsNullOrWhiteSpace(searchTerm) ? null : searchTerm.Trim();
+
+        var students = await _dbContext.Students
+            .AsNoTracking()
+            .Where(s => s.TeacherId == teacherId)
+            .OrderBy(s => s.IsArchived)
+            .ThenBy(s => s.FirstName)
+            .ThenBy(s => s.LastName)
+            .ToListAsync(cancellationToken);
+
+        var activeCharges = await _dbContext.LessonCharges
+            .AsNoTracking()
+            .Include(lc => lc.PaymentAllocations)
+            .ThenInclude(pa => pa.Payment)
+            .Include(lc => lc.Lesson)
+            .ThenInclude(l => l!.StudentSubject)
+            .Where(lc =>
+                lc.State == LessonChargeState.Active &&
+                lc.Amount > 0m &&
+                lc.Lesson != null &&
+                lc.Lesson.StudentSubject != null &&
+                lc.Lesson.StudentSubject.Student != null &&
+                lc.Lesson.StudentSubject.Student.TeacherId == teacherId)
+            .ToListAsync(cancellationToken);
+
+        var activePayments = await _dbContext.Payments
+            .AsNoTracking()
+            .Where(p => p.TeacherId == teacherId && !p.VoidedAtUtc.HasValue)
+            .ToListAsync(cancellationToken);
+
+        var chargesByStudent = activeCharges
+            .GroupBy(lc => lc.Lesson!.StudentSubject!.StudentId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var lastPaymentByStudent = activePayments
+            .GroupBy(p => p.StudentId)
+            .ToDictionary(g => g.Key, g => (DateTime?)g.Max(p => p.ReceivedAtUtc));
+
+        var allBalanceItems = new List<StudentBalanceSummaryItemViewModel>(students.Count);
+        decimal globalTotalAccrued = 0m;
+        decimal globalTotalCollected = 0m;
+        int globalOpenChargeCount = 0;
+
+        foreach (var student in students)
+        {
+            decimal studentAccrued = 0m;
+            decimal studentPaid = 0m;
+            int accruedLessonCount = 0;
+            int openChargeLessonCount = 0;
+
+            if (chargesByStudent.TryGetValue(student.Id, out var studentCharges))
+            {
+                accruedLessonCount = studentCharges.Count;
+                foreach (var charge in studentCharges)
+                {
+                    var chargePaid = charge.PaymentAllocations
+                        .Where(pa => pa.Payment is not null && !pa.Payment.VoidedAtUtc.HasValue)
+                        .Sum(pa => pa.Amount);
+
+                    var remaining = decimal.Round(charge.Amount - chargePaid, 2);
+                    if (remaining > 0m)
+                    {
+                        openChargeLessonCount++;
+                    }
+
+                    studentAccrued += charge.Amount;
+                    studentPaid += Math.Min(charge.Amount, chargePaid);
+                }
+            }
+
+            studentAccrued = decimal.Round(studentAccrued, 2);
+            studentPaid = decimal.Round(studentPaid, 2);
+
+            globalTotalAccrued += studentAccrued;
+            globalTotalCollected += studentPaid;
+            globalOpenChargeCount += openChargeLessonCount;
+
+            lastPaymentByStudent.TryGetValue(student.Id, out var lastPaymentAt);
+
+            allBalanceItems.Add(new StudentBalanceSummaryItemViewModel
+            {
+                StudentId = student.Id,
+                StudentFullName = student.FullName,
+                PhoneNumber = student.PhoneNumber,
+                IsArchived = student.IsArchived,
+                AccruedLessonCount = accruedLessonCount,
+                OpenChargeLessonCount = openChargeLessonCount,
+                TotalAccruedAmount = studentAccrued,
+                TotalPaidAmount = studentPaid,
+                LastPaymentAtUtc = lastPaymentAt
+            });
+        }
+
+        var studentsWithOpenBalanceCount = allBalanceItems.Count(b => b.HasOpenBalance);
+
+        IEnumerable<StudentBalanceSummaryItemViewModel> filtered = allBalanceItems;
+
+        if (onlyWithOpenBalance)
+        {
+            filtered = filtered.Where(b => b.HasOpenBalance);
+        }
+
+        if (!string.IsNullOrWhiteSpace(normalizedSearch))
+        {
+            filtered = filtered.Where(b =>
+                b.StudentFullName.Contains(normalizedSearch, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrWhiteSpace(b.PhoneNumber) && b.PhoneNumber.Contains(normalizedSearch, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        var orderedItems = filtered
+            .OrderByDescending(b => b.RemainingBalance)
+            .ThenBy(b => b.StudentFullName)
+            .ToList();
+
+        return new TeacherReceivablesSummaryViewModel
+        {
+            SearchTerm = normalizedSearch,
+            OnlyWithOpenBalance = onlyWithOpenBalance,
+            TotalAccruedAmount = decimal.Round(globalTotalAccrued, 2),
+            TotalCollectedAmount = decimal.Round(globalTotalCollected, 2),
+            TotalStudentsWithOpenBalanceCount = studentsWithOpenBalanceCount,
+            TotalOpenLessonChargesCount = globalOpenChargeCount,
+            StudentBalances = orderedItems
+        };
+    }
+
     private async Task<PaymentOperationResult> RecordLessonPaymentInternalAsync(
         string teacherId,
         int lessonId,

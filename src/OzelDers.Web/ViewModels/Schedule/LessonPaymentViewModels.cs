@@ -146,6 +146,98 @@ public class StudentBatchPaymentViewModel
 }
 
 /// <summary>
+/// Öğrenci detay sayfasında veya ödeme özetinde tek bir tahsilat (Payment) hareketini temsil eder (FR-020, FR-076).
+/// </summary>
+public class StudentPaymentSummaryItemViewModel
+{
+    public int PaymentId { get; init; }
+
+    public int StudentId { get; init; }
+
+    public required string StudentFullName { get; init; }
+
+    public decimal Amount { get; init; }
+
+    public DateTime ReceivedAtUtc { get; init; }
+
+    public PaymentMethod Method { get; init; }
+
+    public string? Note { get; init; }
+
+    public int AllocatedLessonCount { get; init; }
+
+    public bool IsVoided { get; init; }
+
+    public string? VoidReason { get; init; }
+
+    public string MethodText =>
+        Method switch
+        {
+            PaymentMethod.Cash => "Nakit",
+            PaymentMethod.BankTransfer => "Havale / EFT",
+            PaymentMethod.Card => "Kart",
+            _ => "Diğer"
+        };
+}
+
+/// <summary>
+/// Öğretmenin alacak ve bakiye ekranında tek bir öğrencinin finansal bakiye satırını temsil eder
+/// (FR-020, FR-075, FR-078, FR-079, FR-135).
+/// Kesin Kural: RemainingBalance == TotalAccruedAmount - TotalPaidAmount (Tahakkuk - Tahsilat = Kalan Borç).
+/// </summary>
+public class StudentBalanceSummaryItemViewModel
+{
+    public int StudentId { get; init; }
+
+    public required string StudentFullName { get; init; }
+
+    public string? PhoneNumber { get; init; }
+
+    public bool IsArchived { get; init; }
+
+    public int AccruedLessonCount { get; init; }
+
+    public int OpenChargeLessonCount { get; init; }
+
+    public decimal TotalAccruedAmount { get; init; }
+
+    public decimal TotalPaidAmount { get; init; }
+
+    public decimal RemainingBalance => Math.Max(0m, decimal.Round(TotalAccruedAmount - TotalPaidAmount, 2));
+
+    public DateTime? LastPaymentAtUtc { get; init; }
+
+    public bool HasOpenBalance => RemainingBalance > 0m;
+}
+
+/// <summary>
+/// Öğretmenin tüm öğrencilerinden toplam tahakkuk, toplam tahsilat ve toplam kalan alacaklarını
+/// ve öğrenci bazında bakiye hesaplarını gösteren görünüm modeli (FR-075, FR-078, FR-079, FR-135).
+/// </summary>
+public class TeacherReceivablesSummaryViewModel
+{
+    public string? SearchTerm { get; init; }
+
+    public bool OnlyWithOpenBalance { get; init; }
+
+    public decimal TotalAccruedAmount { get; init; }
+
+    public decimal TotalCollectedAmount { get; init; }
+
+    /// <summary>
+    /// Toplam Kalan Alacak = Toplam Aktif Tahakkuk - Toplam Aktif Tahsilat (FR-075, FR-079).
+    /// </summary>
+    public decimal TotalReceivableAmount => Math.Max(0m, decimal.Round(TotalAccruedAmount - TotalCollectedAmount, 2));
+
+    public int TotalStudentsWithOpenBalanceCount { get; init; }
+
+    public int TotalOpenLessonChargesCount { get; init; }
+
+    public IReadOnlyList<StudentBalanceSummaryItemViewModel> StudentBalances { get; init; } =
+        Array.Empty<StudentBalanceSummaryItemViewModel>();
+}
+
+/// <summary>
 /// Bir ders tahakkukuna (LessonCharge) veya öğrenciye yapılmış tahsilat dağıtımı özet satırı.
 /// </summary>
 public class LessonPaymentHistoryItemViewModel

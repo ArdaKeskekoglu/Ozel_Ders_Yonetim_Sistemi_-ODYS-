@@ -53,4 +53,14 @@ public interface IPaymentService
         string teacherId,
         StudentBatchPaymentViewModel model,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Öğretmenin tüm öğrencilerinden toplam tahakkuk, toplam tahsilat ve toplam kalan alacağını
+    /// ve öğrenci bazında bakiye hesaplarını (Tahakkuk - Tahsilat = Kalan) getirir (FR-075, FR-078, FR-079, FR-135).
+    /// </summary>
+    Task<TeacherReceivablesSummaryViewModel> GetTeacherReceivablesSummaryAsync(
+        string teacherId,
+        string? searchTerm = null,
+        bool onlyWithOpenBalance = false,
+        CancellationToken cancellationToken = default);
 }

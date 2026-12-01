@@ -188,28 +188,62 @@ public class StudentService : IStudentService
             .Take(20)
             .ToListAsync(cancellationToken);
 
-        var totalAccruedAmount = await _dbContext.LessonCharges
+        var activeStudentCharges = await _dbContext.LessonCharges
             .AsNoTracking()
+            .Include(lc => lc.PaymentAllocations)
+            .ThenInclude(pa => pa.Payment)
             .Where(lc =>
                 lc.State == LessonChargeState.Active &&
+                lc.Amount > 0m &&
                 lc.Lesson != null &&
                 lc.Lesson.StudentSubject != null &&
                 lc.Lesson.StudentSubject.StudentId == studentId &&
                 lc.Lesson.StudentSubject.Student!.TeacherId == teacherId)
-            .SumAsync(lc => (decimal?)lc.Amount, cancellationToken) ?? 0m;
+            .ToListAsync(cancellationToken);
 
-        var totalPaidAmount = await _dbContext.PaymentAllocations
+        decimal totalAccruedAmount = 0m;
+        decimal totalPaidAmount = 0m;
+        int openChargeCount = 0;
+
+        foreach (var lc in activeStudentCharges)
+        {
+            var paidOnCharge = lc.PaymentAllocations
+                .Where(pa => pa.Payment is not null && !pa.Payment.VoidedAtUtc.HasValue)
+                .Sum(pa => pa.Amount);
+
+            totalAccruedAmount += lc.Amount;
+            totalPaidAmount += Math.Min(lc.Amount, paidOnCharge);
+
+            if (decimal.Round(lc.Amount - paidOnCharge, 2) > 0m)
+            {
+                openChargeCount++;
+            }
+        }
+
+        totalAccruedAmount = decimal.Round(totalAccruedAmount, 2);
+        totalPaidAmount = decimal.Round(totalPaidAmount, 2);
+
+        var recentPayments = await _dbContext.Payments
             .AsNoTracking()
-            .Where(pa =>
-                pa.Payment != null &&
-                !pa.Payment.VoidedAtUtc.HasValue &&
-                pa.Payment.TeacherId == teacherId &&
-                pa.LessonCharge != null &&
-                pa.LessonCharge.State == LessonChargeState.Active &&
-                pa.LessonCharge.Lesson != null &&
-                pa.LessonCharge.Lesson.StudentSubject != null &&
-                pa.LessonCharge.Lesson.StudentSubject.StudentId == studentId)
-            .SumAsync(pa => (decimal?)pa.Amount, cancellationToken) ?? 0m;
+            .Include(p => p.Allocations)
+            .Where(p => p.TeacherId == teacherId && p.StudentId == studentId)
+            .OrderByDescending(p => p.ReceivedAtUtc)
+            .ThenByDescending(p => p.Id)
+            .Take(12)
+            .Select(p => new StudentPaymentSummaryItemViewModel
+            {
+                PaymentId = p.Id,
+                StudentId = p.StudentId,
+                StudentFullName = student.FirstName + " " + student.LastName,
+                Amount = p.Amount,
+                ReceivedAtUtc = p.ReceivedAtUtc,
+                Method = p.Method,
+                Note = p.Note,
+                AllocatedLessonCount = p.Allocations.Count,
+                IsVoided = p.VoidedAtUtc.HasValue,
+                VoidReason = p.VoidReason
+            })
+            .ToListAsync(cancellationToken);
 
         var studentLessonCards = rawStudentLessons
             .Select(l =>
@@ -289,6 +323,8 @@ public class StudentService : IStudentService
             TotalEstimatedWeeklyFee = activeItems.Sum(i => i.EstimatedWeeklyFee),
             TotalAccruedAmount = totalAccruedAmount,
             TotalPaidAmount = totalPaidAmount,
+            OpenChargeCount = openChargeCount,
+            RecentPayments = recentPayments,
             AssignedSubjects = assignedSubjects,
             UpcomingLessons = upcomingLessons,
             PastLessons = pastLessons
