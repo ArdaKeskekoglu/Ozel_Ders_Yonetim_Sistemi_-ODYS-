@@ -9,6 +9,19 @@ namespace OzelDers.Web.Services;
 /// </summary>
 public class NavigationService : INavigationService
 {
+    private static readonly HashSet<string> LessonHistoryActions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "LessonHistory"
+    };
+
+    private static readonly HashSet<string> PaymentActions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Receivables",
+        "PaymentHistory",
+        "PaymentDetails",
+        "StudentBatchPayment"
+    };
+
     public IReadOnlyList<NavigationItemViewModel> GetSidebarItems(string? currentController, string? currentAction)
     {
         var items = new (string Key, string Title, string Controller, string Action, string IconText, string? BadgeText)[]
@@ -16,8 +29,8 @@ public class NavigationService : INavigationService
             ("dashboard", "Ana Sayfa", "Home", "Index", "⌂", null),
             ("students", "Öğrenciler", "Students", "Index", "👥", null),
             ("schedule", "Ders Programı", "Schedule", "Index", "📅", null),
-            ("lessons", "Ders Geçmişi", "Lessons", "Index", "◷", "Yakında"),
-            ("payments", "Ödemeler", "Payments", "Index", "▣", "Yakında"),
+            ("lessons", "Ders Geçmişi", "Schedule", "LessonHistory", "◷", null),
+            ("payments", "Ödemeler", "Schedule", "PaymentHistory", "▣", null),
             ("reports", "Raporlar", "Reports", "Index", "▥", "Yakında")
         };
 
@@ -29,7 +42,7 @@ public class NavigationService : INavigationService
             Action = item.Action,
             IconText = item.IconText,
             BadgeText = item.BadgeText,
-            IsActive = item.BadgeText is null && IsRouteMatch(item.Controller, item.Action, currentController, currentAction)
+            IsActive = item.BadgeText is null && IsRouteMatch(item.Key, item.Controller, item.Action, currentController, currentAction)
         }).ToList();
     }
 
@@ -50,11 +63,12 @@ public class NavigationService : INavigationService
             Action = item.Action,
             IconText = item.IconText,
             BadgeText = item.BadgeText,
-            IsActive = item.BadgeText is null && IsRouteMatch(item.Controller, item.Action, currentController, currentAction)
+            IsActive = item.BadgeText is null && IsRouteMatch(item.Key, item.Controller, item.Action, currentController, currentAction)
         }).ToList();
     }
 
     private static bool IsRouteMatch(
+        string itemKey,
         string itemController,
         string itemAction,
         string? currentController,
@@ -65,13 +79,13 @@ public class NavigationService : INavigationService
             return false;
         }
 
-        if (string.Equals(itemController, "Students", StringComparison.OrdinalIgnoreCase) &&
+        if (string.Equals(itemKey, "students", StringComparison.OrdinalIgnoreCase) &&
             string.Equals(currentController, "StudentSubjects", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
-        if (string.Equals(itemController, "Account", StringComparison.OrdinalIgnoreCase) &&
+        if (string.Equals(itemKey, "profile", StringComparison.OrdinalIgnoreCase) &&
             string.Equals(currentController, "Subjects", StringComparison.OrdinalIgnoreCase))
         {
             return true;
@@ -80,6 +94,26 @@ public class NavigationService : INavigationService
         if (!string.Equals(itemController, currentController, StringComparison.OrdinalIgnoreCase))
         {
             return false;
+        }
+
+        if (string.Equals(itemController, "Schedule", StringComparison.OrdinalIgnoreCase))
+        {
+            var action = currentAction ?? string.Empty;
+
+            if (string.Equals(itemKey, "lessons", StringComparison.OrdinalIgnoreCase))
+            {
+                return LessonHistoryActions.Contains(action);
+            }
+
+            if (string.Equals(itemKey, "payments", StringComparison.OrdinalIgnoreCase))
+            {
+                return PaymentActions.Contains(action);
+            }
+
+            if (string.Equals(itemKey, "schedule", StringComparison.OrdinalIgnoreCase))
+            {
+                return !LessonHistoryActions.Contains(action) && !PaymentActions.Contains(action);
+            }
         }
 
         if (string.Equals(itemController, "Home", StringComparison.OrdinalIgnoreCase))

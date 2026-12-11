@@ -223,15 +223,17 @@
                                 <div class="d-inline-flex flex-wrap justify-content-end gap-1">
                                     @if (item.IsPendingAttendanceVerification)
                                     {
-                                        <form asp-controller="Schedule" asp-action="RecordAttendance" method="post" class="d-inline">
-                                            @Html.AntiForgeryToken()
-                                            <input type="hidden" name="LessonId" value="@item.LessonId" />
-                                            <input type="hidden" name="AttendanceStatus" value="@LessonAttendanceStatus.Attended" />
-                                            <input type="hidden" name="ReturnToLessonHistory" value="true" />
-                                            <button type="submit" class="btn btn-success btn-sm px-2" title="Öğrenci Geldi olarak tamamla">
-                                                ✓ Geldi
-                                            </button>
-                                        </form>
+                                        <button type="button"
+                                                class="btn btn-success btn-sm px-2"
+                                                data-odys-attendance-modal
+                                                data-lesson-id="@item.LessonId"
+                                                data-student-name="@item.StudentFullName"
+                                                data-subject-name="@item.SubjectName"
+                                                data-lesson-info="@item.LessonDate.ToString("dd.MM.yyyy") (@item.DayNameTr) • @item.TimeRangeText"
+                                                data-session-fee="@item.SessionFeeSnapshot.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("tr-TR"))"
+                                                title="Öğrenci Geldi olarak tamamla ve ödeme durumunu seç">
+                                            ✓ Geldi
+                                        </button>
                                         <form asp-controller="Schedule" asp-action="RecordAttendance" method="post" class="d-inline">
                                             @Html.AntiForgeryToken()
                                             <input type="hidden" name="LessonId" value="@item.LessonId" />

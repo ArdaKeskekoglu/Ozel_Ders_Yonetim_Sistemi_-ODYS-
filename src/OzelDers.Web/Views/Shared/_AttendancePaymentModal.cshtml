@@ -1,0 +1,119 @@
+@using OzelDers.Web.Domain.Enums
+
+<!-- "Öğrenci Geldi" Yoklama ve İsteğe Bağlı Ödeme Modalı -->
+<div class="modal fade"
+     id="odysAttendancePaymentModal"
+     tabindex="-1"
+     aria-labelledby="odysAttendancePaymentModalTitle"
+     aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-bottom">
+                <div>
+                    <span class="odys-status-pill odys-status-active mb-1 d-inline-block">Yoklama Onayı</span>
+                    <h2 class="modal-title h5 fw-bold mb-0" id="odysAttendancePaymentModalTitle">
+                        Öğrenci Geldi — Ödeme Durumu
+                    </h2>
+                </div>
+                <button type="button" class="btn-close odys-touch-target" data-bs-dismiss="modal" aria-label="Kapat"></button>
+            </div>
+
+            <form id="odysAttendancePaymentForm"
+                  asp-controller="Schedule"
+                  asp-action="RecordAttendanceWithPayment"
+                  method="post"
+                  novalidate>
+                @Html.AntiForgeryToken()
+                <input type="hidden" id="apLessonId" name="LessonId" value="" />
+
+                <div class="modal-body">
+                    <!-- Ders Özeti -->
+                    <div class="p-3 rounded-3 bg-light border mb-3 small">
+                        <div class="fw-bold text-dark" id="apLessonStudentSubject">—</div>
+                        <div class="text-muted mt-1" id="apLessonMeta">—</div>
+                    </div>
+
+                    <!-- Hata Bildirim Alanı -->
+                    <div id="apErrorAlert" class="alert alert-danger small d-none" role="alert"></div>
+
+                    <!-- Para Getirdi / Para Getirmedi Seçimi -->
+                    <fieldset class="mb-3">
+                        <legend class="form-label small fw-semibold mb-2">Öğrenci bu derste ödeme getirdi mi?</legend>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <input type="radio"
+                                       class="btn-check"
+                                       name="BroughtPayment"
+                                       id="apBroughtYes"
+                                       value="true"
+                                       autocomplete="off" />
+                                <label class="btn btn-outline-success w-100 odys-touch-target py-2 fw-semibold" for="apBroughtYes">
+                                    ✓ Para getirdi
+                                </label>
+                            </div>
+                            <div class="col-6">
+                                <input type="radio"
+                                       class="btn-check"
+                                       name="BroughtPayment"
+                                       id="apBroughtNo"
+                                       value="false"
+                                       checked
+                                       autocomplete="off" />
+                                <label class="btn btn-outline-secondary w-100 odys-touch-target py-2 fw-semibold" for="apBroughtNo">
+                                    Para getirmedi
+                                </label>
+                            </div>
+                        </div>
+                    </fieldset>
+
+                    <!-- Yalnızca "Para getirdi" seçildiğinde görünen tutar ve ödeme yöntemi alanları -->
+                    <div id="apPaymentFieldsContainer" class="p-3 rounded-3 bg-light border mb-3 d-none">
+                        <div class="mb-3">
+                            <label for="apPaymentAmount" class="form-label small fw-semibold">Getirdiği tutar (TL)</label>
+                            <input type="text"
+                                   inputmode="decimal"
+                                   id="apPaymentAmount"
+                                   name="PaymentAmount"
+                                   class="form-control odys-touch-target fw-bold"
+                                   placeholder="Örn: 1.400,00 veya 600"
+                                   autocomplete="off" />
+                            <div class="form-text small">
+                                Öğrencinin gerçekten getirdiği tutarı yazın. Bugünkü dersten az (kısmi) veya önceki borçları da kapatacak şekilde fazla olabilir.
+                            </div>
+                        </div>
+
+                        <div>
+                            <label for="apPaymentMethod" class="form-label small fw-semibold">Ödeme Yöntemi</label>
+                            <select id="apPaymentMethod" name="PaymentMethod" class="form-select odys-touch-target">
+                                <option value="@PaymentMethod.Cash" selected>Nakit</option>
+                                <option value="@PaymentMethod.BankTransfer">Havale / EFT / FAST</option>
+                                <option value="@PaymentMethod.Card">Kart</option>
+                                <option value="@PaymentMethod.Other">Diğer</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- İsteğe bağlı kısa not -->
+                    <div>
+                        <label for="apNote" class="form-label small fw-semibold">Kısa Not (İsteğe Bağlı)</label>
+                        <input type="text"
+                               id="apNote"
+                               name="Note"
+                               maxlength="500"
+                               class="form-control odys-touch-target"
+                               placeholder="Örn: Ders konusu veya ödeme notu..." />
+                    </div>
+                </div>
+
+                <div class="modal-footer border-top">
+                    <button type="button" class="btn btn-outline-secondary odys-touch-target px-3" data-bs-dismiss="modal">
+                        Vazgeç
+                    </button>
+                    <button type="submit" id="apSubmitBtn" class="btn btn-primary odys-touch-target px-4 fw-semibold">
+                        Tamam
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

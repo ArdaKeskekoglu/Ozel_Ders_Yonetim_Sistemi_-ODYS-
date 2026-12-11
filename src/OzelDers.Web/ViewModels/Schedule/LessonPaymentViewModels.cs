@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using OzelDers.Web.Domain.Enums;
+using OzelDers.Web.Infrastructure;
 
 namespace OzelDers.Web.ViewModels.Schedule;
 
@@ -16,6 +17,7 @@ public class RecordFullLessonPaymentInputViewModel
     /// Alınan ödeme tutarı. Belirtilmezse (null veya 0) kalan açık borcun tamamı tahsil edilir (Tam ödeme);
     /// kalan borçtan küçük pozitif bir değer girilirse kısmi ödeme kaydedilir (FR-073).
     /// </summary>
+    [TurkishCurrency]
     public decimal? Amount { get; set; }
 
     [Required(ErrorMessage = "Lütfen ödeme yöntemini seçiniz.")]
@@ -37,6 +39,7 @@ public class RecordLessonPaymentInputViewModel
     [Required]
     public int LessonId { get; set; }
 
+    [TurkishCurrency]
     [Required(ErrorMessage = "Lütfen tahsilat tutarını giriniz.")]
     [Range(0.01, 1000000, ErrorMessage = "Tahsilat tutarı 0'dan büyük olmalıdır.")]
     public decimal Amount { get; set; }
@@ -102,6 +105,7 @@ public class PaymentAllocationInputItemViewModel
 
     public bool IsSelected { get; set; } = true;
 
+    [TurkishCurrency]
     public decimal? AllocatedAmount { get; set; }
 }
 
@@ -124,6 +128,7 @@ public class StudentBatchPaymentViewModel
     /// <summary>
     /// Öğrenciden alınan toplam tahsilat tutarı (decimal(18,2), > 0).
     /// </summary>
+    [TurkishCurrency]
     [Required(ErrorMessage = "Lütfen alınan toplam tahsilat tutarını giriniz.")]
     [Range(0.01, 1000000, ErrorMessage = "Tahsilat tutarı 0'dan büyük olmalıdır.")]
     public decimal PaymentAmount { get; set; }
@@ -138,6 +143,12 @@ public class StudentBatchPaymentViewModel
 
     [StringLength(500, ErrorMessage = "Tahsilat notu en fazla 500 karakter olabilir.")]
     public string? Note { get; set; }
+
+    /// <summary>
+    /// Mükerrer POST / çift tıklama koruması için istemci tarafında üretilen benzersiz işlem kimliği (C2).
+    /// </summary>
+    [StringLength(100)]
+    public string? ClientRequestId { get; set; }
 
     public List<PaymentAllocationInputItemViewModel> Allocations { get; set; } = new();
 

@@ -313,6 +313,57 @@ a:hover { color: var(--odys-primary-dark); }
   .odys-card { border-radius: .75rem; }
   .odys-info-panel { left: auto; right: -1rem; }
 }
+
+/* Ödemeler geçmişi tablosu: geniş ekranda 7 sütunlu tablo, dar ekranda kart görünümü */
+.odys-payments-results { overflow: hidden; }
+.odys-payments-table { min-width: 820px; }
+.odys-payments-table thead { background: #f7f9fc; }
+.odys-payments-table th,
+.odys-payments-table td { padding-inline: .85rem; }
+.odys-payments-table th:first-child,
+.odys-payments-table td:first-child { padding-left: 1.15rem; }
+.odys-payments-table th:last-child,
+.odys-payments-table td:last-child { padding-right: 1.15rem; }
+@media (max-width: 991.98px) {
+  .odys-payments-table { min-width: 0; }
+  .odys-payments-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+  .odys-payments-table tbody,
+  .odys-payments-table tr,
+  .odys-payments-table td { display: block; }
+  .odys-payments-table tr {
+    margin: .75rem;
+    padding: .5rem .85rem;
+    border: 1px solid var(--odys-line);
+    border-radius: var(--odys-radius);
+    background: var(--odys-surface);
+    box-shadow: var(--odys-shadow);
+  }
+  .odys-payments-table td,
+  .odys-payments-table td:first-child,
+  .odys-payments-table td:last-child {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr);
+    gap: .5rem;
+    align-items: center;
+    padding: .5rem .25rem;
+    border: 0;
+    text-align: left !important;
+  }
+  .odys-payments-table td + td { border-top: 1px solid var(--odys-line); }
+  .odys-payments-table td::before {
+    content: attr(data-label);
+    color: var(--odys-muted);
+    font-size: .78rem;
+    font-weight: 600;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;

@@ -255,18 +255,17 @@
                                         <div class="mt-2 pt-2 border-top d-flex flex-wrap align-items-center justify-content-between gap-1">
                                             <span class="small fw-semibold text-warning-emphasis">Yoklama:</span>
                                             <div class="d-flex flex-wrap gap-1">
-                                                <form asp-controller="Schedule"
-                                                      asp-action="RecordAttendance"
-                                                      method="post"
-                                                      class="d-inline">
-                                                    @Html.AntiForgeryToken()
-                                                    <input type="hidden" name="LessonId" value="@lesson.LessonId" />
-                                                    <input type="hidden" name="AttendanceStatus" value="@LessonAttendanceStatus.Attended" />
-                                                    <input type="hidden" name="ReturnDate" value="@Model.WeekStartDate.ToString("yyyy-MM-dd")" />
-                                                    <button type="submit" class="btn btn-success btn-sm py-0 px-2" title="Öğrenci derse geldi (Tamamlandı)">
-                                                        ✓ Geldi
-                                                    </button>
-                                                </form>
+                                                <button type="button"
+                                                        class="btn btn-success btn-sm py-0 px-2"
+                                                        data-odys-attendance-modal
+                                                        data-lesson-id="@lesson.LessonId"
+                                                        data-student-name="@lesson.StudentFullName"
+                                                        data-subject-name="@lesson.SubjectName"
+                                                        data-lesson-info="@day.DayNameTr (@day.ShortDateText) • @lesson.TimeRangeText"
+                                                        data-session-fee="@lesson.SessionFeeSnapshot.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("tr-TR"))"
+                                                        title="Öğrenci derse geldi (Ödeme durumunu seç)">
+                                                    ✓ Geldi
+                                                </button>
                                                 <form asp-controller="Schedule"
                                                       asp-action="RecordAttendance"
                                                       method="post"

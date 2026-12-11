@@ -1,0 +1,130 @@
+<div class="modal fade"
+     id="odysCorrectPaymentModal"
+     tabindex="-1"
+     aria-labelledby="odysCorrectPaymentModalLabel"
+     aria-hidden="true"
+     data-preview-url="@Url.Action("PaymentCorrectionPreview", "Schedule")">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content odys-modal-content">
+            <div class="modal-header border-bottom-0 pb-1">
+                <div>
+                    <h5 class="modal-title fw-bold" id="odysCorrectPaymentModalLabel">Ödeme Düzelt</h5>
+                    <p class="small text-muted mb-0" id="corrPaymentSubtitle"></p>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
+            </div>
+
+            <form id="odysCorrectPaymentForm"
+                  asp-controller="Schedule"
+                  asp-action="CorrectPaymentAjax"
+                  method="post"
+                  novalidate>
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="PaymentId" id="corrPaymentId" value="" />
+
+                <div class="modal-body pt-2">
+                    <div id="corrErrorAlert" class="alert alert-danger py-2 px-3 small d-none mb-3" role="alert"></div>
+
+                    <div id="corrLoadingState" class="text-center py-4 text-muted small d-none">
+                        Ödeme bilgileri ve bakiye önizlemesi yükleniyor...
+                    </div>
+
+                    <div id="corrFormContent">
+                        <!-- Mevcut Ödeme Bilgisi -->
+                        <div class="p-3 rounded-3 bg-light border mb-3">
+                            <div class="row g-2 small">
+                                <div class="col-6">
+                                    <div class="text-muted">Öğrenci</div>
+                                    <div class="fw-semibold" id="corrStudentName">—</div>
+                                </div>
+                                <div class="col-6 text-end">
+                                    <div class="text-muted">Mevcut Ödeme Tarihi</div>
+                                    <div class="fw-semibold" id="corrPaymentDate">—</div>
+                                </div>
+                                <div class="col-6 pt-1 border-top">
+                                    <div class="text-muted">Mevcut Ödeme Tutarı</div>
+                                    <div class="fw-bold text-dark" id="corrCurrentAmount">—</div>
+                                </div>
+                                <div class="col-6 pt-1 border-top text-end">
+                                    <div class="text-muted">Maksimum Güvenli Tutar</div>
+                                    <div class="fw-semibold text-primary" id="corrMaxSafeAmount">—</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Sonraki Ödemelere Etki Uyarısı -->
+                        <div id="corrSubsequentWarning" class="alert alert-warning py-2 px-3 small d-none mb-3" role="status">
+                            <div class="fw-semibold mb-1">Sonraki Geçmiş Satırlarına Etki</div>
+                            <div id="corrSubsequentWarningText"></div>
+                        </div>
+
+                        <!-- Yeni Tutar ve Ödeme Yöntemi -->
+                        <div class="row g-2 mb-3">
+                            <div class="col-12 col-sm-6">
+                                <label for="corrNewAmount" class="form-label small fw-semibold mb-1">Yeni Ödeme Tutarı (TL)</label>
+                                <input type="text"
+                                       inputmode="decimal"
+                                       id="corrNewAmount"
+                                       name="NewAmount"
+                                       class="form-control"
+                                       placeholder="Örn: 600 veya 1.200,00"
+                                       autocomplete="off" />
+                            </div>
+                            <div class="col-12 col-sm-6">
+                                <label for="corrNewMethod" class="form-label small fw-semibold mb-1">Ödeme Yöntemi</label>
+                                <select id="corrNewMethod" name="NewMethod" class="form-select">
+                                    <option value="Cash">Nakit</option>
+                                    <option value="BankTransfer">Havale / EFT</option>
+                                    <option value="Card">Kart</option>
+                                    <option value="Other">Diğer</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Değişiklik Sonrası Bakiye Önizlemesi -->
+                        <div class="p-3 rounded-3 border bg-body-tertiary mb-3">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="small text-muted">Öğrencinin Mevcut Güncel Borcu</span>
+                                <span class="fw-semibold" id="corrCurrentStudentDebt">—</span>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="small text-muted">Düzeltme Sonrası Tahmini Borç</span>
+                                <span class="h6 fw-bold mb-0" id="corrProjectedStudentDebt">—</span>
+                            </div>
+                        </div>
+
+                        <!-- Düzeltme Nedeni (Zorunlu) -->
+                        <div class="mb-3">
+                            <label for="corrReason" class="form-label small fw-semibold mb-1">
+                                Düzeltme Nedeni <span class="text-danger">*</span>
+                            </label>
+                            <textarea id="corrReason"
+                                      name="Reason"
+                                      rows="2"
+                                      maxlength="500"
+                                      class="form-control form-control-sm"
+                                      placeholder="Örn: Banka dekontunda tutarın 600 TL olduğu görüldü"></textarea>
+                            <div class="form-text small">Bu gerekçe denetim kaydında (AuditLogs) saklanır.</div>
+                        </div>
+
+                        <!-- İsteğe Bağlı Tahsilat Notu -->
+                        <div class="mb-2">
+                            <label for="corrNewNote" class="form-label small fw-semibold mb-1">Tahsilat Notu (İsteğe Bağlı)</label>
+                            <input type="text"
+                                   id="corrNewNote"
+                                   name="NewNote"
+                                   maxlength="500"
+                                   class="form-control form-control-sm"
+                                   placeholder="Ödeme açıklaması" />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer border-top-0 pt-1">
+                    <button type="button" class="btn btn-outline-secondary btn-sm px-3" data-bs-dismiss="modal">Vazgeç</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4 fw-semibold" id="corrSubmitBtn">Tamam</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

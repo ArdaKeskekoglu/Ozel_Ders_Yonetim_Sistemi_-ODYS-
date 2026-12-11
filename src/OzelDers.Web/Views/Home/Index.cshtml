@@ -1,46 +1,124 @@
 ﻿@model HomeIndexViewModel
 @{
     ViewData["Title"] = "Ana Sayfa";
+    var isAuthenticated = User.Identity?.IsAuthenticated == true;
 }
 
 <section class="odys-card p-4 mb-4">
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3">
         <div>
-            <span class="odys-status-pill odys-status-active mb-2">Altyapı ve Navigasyon Aktif</span>
+            <span class="odys-status-pill odys-status-active mb-2">Öğrenci, Takvim, Yoklama ve Ödeme Modülleri Aktif</span>
             <h1 class="h3 fw-bold mb-2">@Model.FullTitle</h1>
             <p class="text-muted mb-0">@Model.Description</p>
         </div>
+        @if (isAuthenticated)
+        {
+            <div class="d-flex flex-wrap gap-2">
+                <a class="btn btn-primary odys-touch-target px-3 fw-semibold"
+                   asp-controller="Schedule"
+                   asp-action="Create">
+                    + Yeni Ders Ekle
+                </a>
+                <a class="btn btn-outline-primary odys-touch-target px-3 fw-semibold"
+                   asp-controller="Schedule"
+                   asp-action="PendingAttendance">
+                    Bekleyen Yoklamalar
+                </a>
+            </div>
+        }
     </div>
 </section>
 
 <section aria-label="Temel Modül Özeti">
     <div class="row g-3">
         <div class="col-12 col-sm-6 col-xl-3">
-            <div class="odys-card p-3 h-100">
-                <div class="small text-muted fw-semibold">Öğrenci & Ders Türleri</div>
-                <div class="h5 fw-bold mt-1 mb-2">Öğrenci Yönetimi</div>
-                <p class="small text-muted mb-0">Öğrenci kartları, ders başına özel ücretler ve haftalık hedef ders sayıları.</p>
+            <div class="odys-card p-3 h-100 d-flex flex-column justify-content-between">
+                <div>
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small text-muted fw-semibold">Öğrenci &amp; Ders Türleri</span>
+                        <span class="odys-status-pill odys-status-active">Aktif</span>
+                    </div>
+                    <div class="h5 fw-bold mt-1 mb-2">Öğrenci Yönetimi</div>
+                    <p class="small text-muted mb-3">Öğrenci kartları, çoklu ders türü atamaları, saatlik ücretler, haftalık hedefler ve özel notlar.</p>
+                </div>
+                @if (isAuthenticated)
+                {
+                    <a class="btn btn-outline-primary btn-sm odys-touch-target fw-semibold"
+                       asp-controller="Students"
+                       asp-action="Index">
+                        Öğrencilere Git →
+                    </a>
+                }
             </div>
         </div>
+
         <div class="col-12 col-sm-6 col-xl-3">
-            <div class="odys-card p-3 h-100">
-                <div class="small text-muted fw-semibold">Haftalık Takvim</div>
-                <div class="h5 fw-bold mt-1 mb-2">Ders Programı</div>
-                <p class="small text-muted mb-0">Manuel ders planlama, çakışma kontrolü ve tek haftalık otomatik programlama.</p>
+            <div class="odys-card p-3 h-100 d-flex flex-column justify-content-between">
+                <div>
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small text-muted fw-semibold">Haftalık Takvim</span>
+                        <span class="odys-status-pill odys-status-active">Aktif</span>
+                    </div>
+                    <div class="h5 fw-bold mt-1 mb-2">Ders Programı</div>
+                    <p class="small text-muted mb-3">Manuel ders planlama, haftalık tekrarlayan oturumlar, erteleme/iptal ve çakışma kontrolü. <span class="text-muted">(Otomatik programlama sonraki fazlarda)</span></p>
+                </div>
+                @if (isAuthenticated)
+                {
+                    <a class="btn btn-outline-primary btn-sm odys-touch-target fw-semibold"
+                       asp-controller="Schedule"
+                       asp-action="Index">
+                        Takvimi Aç →
+                    </a>
+                }
             </div>
         </div>
+
         <div class="col-12 col-sm-6 col-xl-3">
-            <div class="odys-card p-3 h-100">
-                <div class="small text-muted fw-semibold">Yoklama & Ücret Kararı</div>
-                <div class="h5 fw-bold mt-1 mb-2">Ders Geçmişi</div>
-                <p class="small text-muted mb-0">Katılım kaydı ve devamsızlık durumunda ders bazlı ücret alınacak mı kararı.</p>
+            <div class="odys-card p-3 h-100 d-flex flex-column justify-content-between">
+                <div>
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small text-muted fw-semibold">Yoklama &amp; Ücret Kararı</span>
+                        <span class="odys-status-pill odys-status-active">Aktif</span>
+                    </div>
+                    <div class="h5 fw-bold mt-1 mb-2">Ders Geçmişi</div>
+                    <p class="small text-muted mb-3">Geçmiş ders filtreleri, toplu yoklama doğrulama, devamsızlıkta ücret kararı ve unutulan ders tamamlama.</p>
+                </div>
+                @if (isAuthenticated)
+                {
+                    <a class="btn btn-outline-primary btn-sm odys-touch-target fw-semibold"
+                       asp-controller="Schedule"
+                       asp-action="LessonHistory">
+                        Ders Geçmişini Aç →
+                    </a>
+                }
             </div>
         </div>
+
         <div class="col-12 col-sm-6 col-xl-3">
-            <div class="odys-card p-3 h-100">
-                <div class="small text-muted fw-semibold">Tahakkuk & Tahsilat</div>
-                <div class="h5 fw-bold mt-1 mb-2">Ödemeler & Raporlar</div>
-                <p class="small text-muted mb-0">Tam, kısmi ve toplu tahsilat dağılımı, açık alacak takibi ve dönemlik raporlar.</p>
+            <div class="odys-card p-3 h-100 d-flex flex-column justify-content-between">
+                <div>
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small text-muted fw-semibold">Tahakkuk &amp; Tahsilat</span>
+                        <span class="odys-status-pill odys-status-active">Aktif</span>
+                    </div>
+                    <div class="h5 fw-bold mt-1 mb-2">Ödemeler &amp; Bakiyeler</div>
+                    <p class="small text-muted mb-3">Tam, kısmi ve toplu tahsilat dağıtımı, açık alacak takibi, ödeme geçmişi ve denetim izi. <span class="text-muted">(Raporlar modülü Yakında)</span></p>
+                </div>
+                @if (isAuthenticated)
+                {
+                    <div class="d-flex flex-wrap gap-2">
+                        <a class="btn btn-outline-primary btn-sm odys-touch-target fw-semibold flex-grow-1"
+                           asp-controller="Schedule"
+                           asp-action="Receivables">
+                            Alacaklar →
+                        </a>
+                        <a class="btn btn-outline-secondary btn-sm odys-touch-target fw-semibold"
+                           asp-controller="Schedule"
+                           asp-action="PaymentHistory">
+                            Geçmiş
+                        </a>
+                    </div>
+                }
             </div>
         </div>
     </div>

@@ -334,17 +334,16 @@ else if (Model.TotalPendingCount > 0)
                         </div>
 
                         <div class="d-flex flex-wrap gap-1 pt-2 border-top">
-                            <form asp-controller="Schedule" asp-action="RecordAttendance" method="post" class="d-inline">
-                                @Html.AntiForgeryToken()
-                                <input type="hidden" name="LessonId" value="@item.LessonId" />
-                                <input type="hidden" name="AttendanceStatus" value="@LessonAttendanceStatus.Attended" />
-                                <input type="hidden" name="ReturnToPendingCenter" value="true" />
-                                @if (Model.FilterWeekStartDate.HasValue)
-                                {
-                                    <input type="hidden" name="ReturnDate" value="@Model.FilterWeekStartDate.Value.ToString("yyyy-MM-dd")" />
-                                }
-                                <button type="submit" class="btn btn-success btn-sm px-2">✓ Geldi</button>
-                            </form>
+                            <button type="button"
+                                    class="btn btn-success btn-sm px-2"
+                                    data-odys-attendance-modal
+                                    data-lesson-id="@item.LessonId"
+                                    data-student-name="@item.StudentFullName"
+                                    data-subject-name="@item.SubjectName"
+                                    data-lesson-info="@item.LessonDate.ToString("dd.MM.yyyy") (@item.DayNameTr) • @item.TimeRangeText"
+                                    data-session-fee="@item.SessionFeeSnapshot.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("tr-TR"))">
+                                ✓ Geldi
+                            </button>
 
                             <form asp-controller="Schedule" asp-action="RecordAttendance" method="post" class="d-inline">
                                 @Html.AntiForgeryToken()

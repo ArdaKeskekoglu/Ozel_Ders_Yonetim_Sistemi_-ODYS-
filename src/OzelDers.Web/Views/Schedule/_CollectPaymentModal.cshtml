@@ -1,0 +1,164 @@
+@model IReadOnlyList<PaymentStudentFilterOptionViewModel>
+@using OzelDers.Web.Domain.Enums
+
+<!-- Ödeme Al Modalı (C2) -->
+<div class="modal fade"
+     id="odysCollectPaymentModal"
+     tabindex="-1"
+     aria-labelledby="odysCollectPaymentModalTitle"
+     aria-hidden="true"
+     data-open-charges-url="@Url.Action("StudentOpenCharges", "Schedule")">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-bottom">
+                <div>
+                    <span class="odys-status-pill odys-status-active mb-1 d-inline-block">Tahsilat Girişi</span>
+                    <h2 class="modal-title h5 fw-bold mb-0" id="odysCollectPaymentModalTitle">
+                        Ödeme Al
+                    </h2>
+                </div>
+                <button type="button" class="btn-close odys-touch-target" data-bs-dismiss="modal" aria-label="Kapat"></button>
+            </div>
+
+            <form id="odysCollectPaymentForm"
+                  asp-controller="Schedule"
+                  asp-action="RecordBatchPaymentAjax"
+                  method="post"
+                  novalidate>
+                @Html.AntiForgeryToken()
+                <input type="hidden" id="cpClientRequestId" name="ClientRequestId" value="" />
+                <input type="hidden" id="cpAutoDistributeHidden" name="AutoDistributeOldestFirst" value="true" />
+
+                <div class="modal-body">
+                    <!-- Hata Bildirim Alanı -->
+                    <div id="cpErrorAlert" class="alert alert-danger small d-none" role="alert"></div>
+
+                    <!-- Arama Destekli Öğrenci Seçimi -->
+                    <div class="row g-2 mb-3">
+                        <div class="col-12 col-md-5">
+                            <label for="cpStudentSearch" class="form-label small fw-semibold mb-1">Öğrenci Ara</label>
+                            <input type="search"
+                                   id="cpStudentSearch"
+                                   class="form-control odys-touch-target"
+                                   placeholder="İsimle hızlı filtrele..."
+                                   autocomplete="off" />
+                        </div>
+                        <div class="col-12 col-md-7">
+                            <label for="cpStudentSelect" class="form-label small fw-semibold mb-1">Öğrenci Seçiniz</label>
+                            <select id="cpStudentSelect"
+                                    name="StudentId"
+                                    class="form-select odys-touch-target"
+                                    required>
+                                <option value="">— Öğrenci seçiniz —</option>
+                                @foreach (var student in Model)
+                                {
+                                    <option value="@student.StudentId">
+                                        @student.FullName @(student.IsArchived ? "(Arşiv)" : "")
+                                    </option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Seçilen Öğrencinin Borç ve Canlı Bakiye Önizleme Şeridi -->
+                    <div id="cpBalanceSummaryCard" class="p-3 rounded-3 bg-light border mb-3 d-none">
+                        <div class="row g-2 text-center text-sm-start">
+                            <div class="col-12 col-sm-6">
+                                <div class="small text-muted">Mevcut Açık Borç</div>
+                                <div class="h5 fw-bold text-danger mb-0" id="cpCurrentDebtText">0,00 ₺</div>
+                            </div>
+                            <div class="col-12 col-sm-6">
+                                <div class="small text-muted">Ödeme Sonrası Kalan Borç (Önizleme)</div>
+                                <div class="h5 fw-bold text-success mb-0" id="cpPreviewRemainingText">0,00 ₺</div>
+                            </div>
+                        </div>
+                        <div id="cpNoDebtInfo" class="small text-success fw-semibold mt-2 d-none">
+                            Bu öğrencinin ödenmemiş açık ders borcu bulunmuyor.
+                        </div>
+                    </div>
+
+                    <!-- Ödeme Tutarı ve Ödeme Yöntemi -->
+                    <div class="row g-3 mb-3">
+                        <div class="col-12 col-md-6">
+                            <label for="cpPaymentAmount" class="form-label small fw-semibold mb-1">Yapılan Ödeme Tutarı (TL)</label>
+                            <input type="text"
+                                   inputmode="decimal"
+                                   id="cpPaymentAmount"
+                                   name="PaymentAmount"
+                                   class="form-control odys-touch-target fw-bold"
+                                   placeholder="Örn: 600 veya 1.400,00"
+                                   autocomplete="off"
+                                   required />
+                            <div class="form-text small">
+                                Kısmi veya toplu ödeme girebilirsiniz (örn: 600, 1400,50, 1.400,00).
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label for="cpPaymentMethod" class="form-label small fw-semibold mb-1">Ödeme Yöntemi</label>
+                            <select id="cpPaymentMethod" name="Method" class="form-select odys-touch-target">
+                                <option value="@PaymentMethod.Cash" selected>Nakit</option>
+                                <option value="@PaymentMethod.BankTransfer">Havale / EFT / FAST</option>
+                                <option value="@PaymentMethod.Card">Kart</option>
+                                <option value="@PaymentMethod.Other">Diğer</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Not -->
+                    <div class="mb-3">
+                        <label for="cpPaymentNote" class="form-label small fw-semibold mb-1">Açıklama / Not (İsteğe Bağlı)</label>
+                        <input type="text"
+                               id="cpPaymentNote"
+                               name="Note"
+                               maxlength="500"
+                               class="form-control odys-touch-target"
+                               placeholder="Örn: Kasım kısmi ödeme / EFT dekontu..." />
+                    </div>
+
+                    <!-- Açılabilir Gelişmiş Dağıtım Bölümü (Varsayılan: FIFO En Eski Borçtan Başla) -->
+                    <details id="cpAdvancedSection" class="rounded-3 border bg-light p-3 d-none">
+                        <summary class="small fw-semibold" style="cursor: pointer;">
+                            Gelişmiş: Ders Bazında Manuel Dağıtım (Varsayılan: En eski açık borçtan başla — FIFO)
+                        </summary>
+                        <div class="mt-3">
+                            <div class="form-check form-switch mb-3">
+                                <input class="form-check-input" type="checkbox" id="cpManualModeToggle" />
+                                <label class="form-check-label small fw-semibold" for="cpManualModeToggle">
+                                    Ders borçlarına dağıtılacak tutarları kendim belirlemek istiyorum
+                                </label>
+                            </div>
+
+                            <div id="cpManualChargesWrapper" class="d-none">
+                                <p class="small text-muted mb-2">
+                                    Seçili derslere ayrılan tutarların toplamı yukarıdaki yapılan ödeme tutarına eşit olmalıdır.
+                                </p>
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle mb-0 bg-white rounded">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th style="width: 36px;">Seç</th>
+                                                <th>Ders</th>
+                                                <th class="text-end">Kalan Borç</th>
+                                                <th style="width: 150px;">Ayrılan (₺)</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="cpManualChargesBody"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+                </div>
+
+                <div class="modal-footer border-top">
+                    <button type="button" class="btn btn-outline-secondary odys-touch-target px-3" data-bs-dismiss="modal">
+                        Vazgeç
+                    </button>
+                    <button type="submit" id="cpSubmitBtn" class="btn btn-primary odys-touch-target px-4 fw-semibold">
+                        Tamam
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

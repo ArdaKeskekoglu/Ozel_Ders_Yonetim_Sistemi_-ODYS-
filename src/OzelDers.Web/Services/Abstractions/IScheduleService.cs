@@ -86,6 +86,16 @@ public interface IScheduleService
         RecordLessonAttendanceInputViewModel model,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// "Öğrenci Geldi" yoklamasını, ders ücret tahakkukunu ve isteğe bağlı tahsilatı (Para getirdi / Para getirmedi)
+    /// tek atomik veritabanı transaction'ı içinde kaydeder. Zaten 'Geldi' işaretlenmiş bir dersin mükerrer gönderimini
+    /// engelleyerek çift tahakkuk/tahsilatı önler; yetkili sonradan düzeltme işlemi RecordAttendanceAsync üzerinden ayrı korunur.
+    /// </summary>
+    Task<ScheduleLessonOperationResult> RecordAttendanceWithOptionalPaymentAsync(
+        string teacherId,
+        RecordAttendanceWithPaymentInputViewModel model,
+        CancellationToken cancellationToken = default);
+
     Task<PendingAttendanceListViewModel> GetPendingAttendanceLessonsAsync(
         string teacherId,
         DateOnly? weekReferenceDate = null,

@@ -271,4 +271,166 @@ public class PartialAndBatchPaymentTests
         Assert.Equal(600m, d1!.RemainingBalance);
         Assert.Equal(300m, d2!.RemainingBalance);
     }
+
+    [Fact]
+    public async Task RecordStudentBatchPaymentAsync_Partial600On1200Debt_RecordsExact600AndLeaves600Remaining()
+    {
+        await using var context = CreateDbContext(nameof(RecordStudentBatchPaymentAsync_Partial600On1200Debt_RecordsExact600AndLeaves600Remaining));
+
+        var zeynep = new Student { TeacherId = "teacher-1", FirstName = "Zeynep", LastName = "Kaya" };
+        var math = new Subject { TeacherId = "teacher-1", Name = "Matematik", IsDefault = true };
+
+        context.Students.Add(zeynep);
+        context.Subjects.Add(math);
+        await context.SaveChangesAsync();
+
+        var enrollment = new StudentSubject
+        {
+            StudentId = zeynep.Id,
+            SubjectId = math.Id,
+            HourlyRate = 1200m,
+            DefaultDurationMinutes = 60, // 1.200 TL borç
+            WeeklyTargetCount = 1,
+            IsActive = true
+        };
+        context.StudentSubjects.Add(enrollment);
+        await context.SaveChangesAsync();
+
+        var lesson = Lesson.CreateFromStudentSubject(
+            enrollment,
+            new DateTime(2026, 11, 15, 14, 0, 0, DateTimeKind.Utc));
+        context.Lessons.Add(lesson);
+        await context.SaveChangesAsync();
+
+        var scheduleService = new ScheduleService(context, TimeZoneInfo.Utc);
+        var paymentService = new PaymentService(context, TimeZoneInfo.Utc);
+
+        await scheduleService.RecordAttendanceAsync(
+            "teacher-1",
+            new RecordLessonAttendanceInputViewModel
+            {
+                LessonId = lesson.Id,
+                AttendanceStatus = LessonAttendanceStatus.Attended
+            });
+
+        // Başka öğretmen bu öğrenci için tahsilat alamamalı (sahiplik kontrolü)
+        var unauthorized = await paymentService.RecordStudentBatchPaymentAsync(
+            "teacher-2",
+            new StudentBatchPaymentViewModel
+            {
+                StudentId = zeynep.Id,
+                PaymentAmount = 600m,
+                AutoDistributeOldestFirst = true,
+                Method = PaymentMethod.Cash
+            });
+        Assert.False(unauthorized.Succeeded);
+
+        // 1.200 TL borç varken 600 TL ödeme girildiğinde tam olarak 600 TL tahsil edilmeli, 600 TL kalmalı
+        var result = await paymentService.RecordStudentBatchPaymentAsync(
+            "teacher-1",
+            new StudentBatchPaymentViewModel
+            {
+                StudentId = zeynep.Id,
+                PaymentAmount = 600m,
+                AutoDistributeOldestFirst = true,
+                Method = PaymentMethod.Cash,
+                Note = "Kısmi tahsilat"
+            });
+
+        Assert.True(result.Succeeded);
+        Assert.NotNull(result.Payment);
+        Assert.Equal(600m, result.Payment.Amount);
+        Assert.Single(result.Payment.Allocations);
+        Assert.Equal(600m, result.Payment.Allocations.First().Amount);
+
+        var dbPayment = await context.Payments
+            .Include(p => p.Allocations)
+            .SingleAsync();
+        Assert.Equal(600m, dbPayment.Amount);
+        Assert.Equal(600m, dbPayment.Allocations.Single().Amount);
+
+        var openAfter = await paymentService.PrepareStudentBatchPaymentViewModelAsync("teacher-1", zeynep.Id);
+        Assert.NotNull(openAfter);
+        Assert.Equal(600m, openAfter.TotalRemainingBalance);
+
+        var history = await paymentService.GetPaymentHistoryAsync("teacher-1");
+        var row = Assert.Single(history.Payments);
+        Assert.Equal(1200m, row.BalanceBeforePayment);
+        Assert.Equal(600m, row.Amount);
+        Assert.Equal(600m, row.BalanceAfterPayment);
+        Assert.Equal(1200m, history.TotalAccruedAmount);
+        Assert.Equal(600m, history.TotalCollectedAmount);
+        Assert.Equal(600m, history.TotalReceivableAmount);
+    }
+
+    [Fact]
+    public async Task RecordStudentBatchPaymentAsync_DuplicateClientRequestId_RejectsSecondSubmitAndCreatesSinglePayment()
+    {
+        await using var context = CreateDbContext(nameof(RecordStudentBatchPaymentAsync_DuplicateClientRequestId_RejectsSecondSubmitAndCreatesSinglePayment));
+
+        var mert = new Student { TeacherId = "teacher-1", FirstName = "Mert", LastName = "Aydın" };
+        var math = new Subject { TeacherId = "teacher-1", Name = "Matematik", IsDefault = true };
+
+        context.Students.Add(mert);
+        context.Subjects.Add(math);
+        await context.SaveChangesAsync();
+
+        var enrollment = new StudentSubject
+        {
+            StudentId = mert.Id,
+            SubjectId = math.Id,
+            HourlyRate = 1200m,
+            DefaultDurationMinutes = 60,
+            WeeklyTargetCount = 1,
+            IsActive = true
+        };
+        context.StudentSubjects.Add(enrollment);
+        await context.SaveChangesAsync();
+
+        var lesson = Lesson.CreateFromStudentSubject(
+            enrollment,
+            new DateTime(2026, 11, 16, 10, 0, 0, DateTimeKind.Utc));
+        context.Lessons.Add(lesson);
+        await context.SaveChangesAsync();
+
+        var scheduleService = new ScheduleService(context, TimeZoneInfo.Utc);
+        var paymentService = new PaymentService(context, TimeZoneInfo.Utc);
+
+        await scheduleService.RecordAttendanceAsync(
+            "teacher-1",
+            new RecordLessonAttendanceInputViewModel
+            {
+                LessonId = lesson.Id,
+                AttendanceStatus = LessonAttendanceStatus.Attended
+            });
+
+        var requestId = $"test-req-{Guid.NewGuid():N}";
+
+        var first = await paymentService.RecordStudentBatchPaymentAsync(
+            "teacher-1",
+            new StudentBatchPaymentViewModel
+            {
+                StudentId = mert.Id,
+                PaymentAmount = 600m,
+                AutoDistributeOldestFirst = true,
+                Method = PaymentMethod.BankTransfer,
+                ClientRequestId = requestId
+            });
+        Assert.True(first.Succeeded);
+
+        var second = await paymentService.RecordStudentBatchPaymentAsync(
+            "teacher-1",
+            new StudentBatchPaymentViewModel
+            {
+                StudentId = mert.Id,
+                PaymentAmount = 600m,
+                AutoDistributeOldestFirst = true,
+                Method = PaymentMethod.BankTransfer,
+                ClientRequestId = requestId
+            });
+        Assert.False(second.Succeeded);
+
+        var paymentsCount = await context.Payments.CountAsync();
+        Assert.Equal(1, paymentsCount);
+    }
 }

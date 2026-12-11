@@ -1,69 +1,66 @@
 @model PaymentHistoryViewModel
+@using System.Globalization
 @{
-    ViewData["Title"] = "Ödeme Geçmişi ve Denetim İzi";
+    ViewData["Title"] = "Ödemeler";
+    var trCulture = CultureInfo.GetCultureInfo("tr-TR");
 }
 
-<!-- Üst Başlık ve Filtreler (FR-076..FR-081, BR-09) -->
+<!-- Üst Bölüm: Başlık, 2 Belirgin Aksiyon Butonu ve 3 Finansal Bilgi Kartı (C1) -->
 <section class="odys-card p-4 mb-4">
-    <div class="d-flex flex-column flex-xl-row justify-content-between align-items-start align-items-xl-center gap-3">
-        <div>
-            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-                <span class="odys-status-pill odys-status-active">Tahsilat Geçmişi</span>
-                <span class="badge bg-primary-subtle text-primary-emphasis rounded-pill px-3 py-1">
-                    Kontrollü Düzeltme &amp; Denetim İzi
-                </span>
-            </div>
-            <div class="d-flex align-items-center gap-1">
-                <h1 class="h4 fw-bold mb-0">Ödeme Geçmişi ve Düzeltme Kayıtları</h1>
-                @await Html.PartialAsync("_InfoPopover", new KeyValuePair<string, string>(
-                    "Ödeme geçmişi ve denetim izi",
-                    "Ödemeler öğrenciye, tarih aralığına ve ödeme yöntemine göre filtrelenebilir (FR-077). Hatalı kayıtlar fiziksel olarak silinmez; gerekçesiyle iptal (Void) edilir veya kontrollü biçimde düzeltilir ve her değişiklik AuditLogs altında korunur (FR-080, FR-081, BR-09)."))
-            </div>
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3">
+        <div class="d-flex align-items-center gap-1">
+            <h1 class="h4 fw-bold mb-0">Ödemeler</h1>
+            @await Html.PartialAsync("_InfoPopover", new KeyValuePair<string, string>(
+                "Ödemeler ve ödeme geçmişi",
+                "Tüm tahsilatlar en yeniden en eskiye sıralanır. Her aktif satırda ödeme öncesi borç, yapılan ödeme ve ödeme sonrası kalan bakiye gösterilir. Düzeltme yapmak için 'Ödeme Düzelt' modunu açabilirsiniz."))
         </div>
 
-        <div class="d-flex flex-wrap align-items-center gap-2">
-            <a class="btn btn-outline-success odys-touch-target px-3 fw-semibold"
-               asp-controller="Schedule"
-               asp-action="Receivables">
-                Alacak &amp; Bakiyeler
-            </a>
-            <a class="btn btn-outline-primary odys-touch-target px-3"
-               asp-controller="Schedule"
-               asp-action="Index">
-                ← Haftalık Takvim
-            </a>
+        <div class="d-flex flex-wrap align-items-center gap-2 odys-payments-header-actions">
+            <button type="button"
+                    id="odysOpenCollectPaymentBtn"
+                    class="btn btn-primary odys-touch-target px-4 fw-semibold"
+                    data-odys-collect-payment-trigger>
+                + Ödeme Al
+            </button>
+            <button type="button"
+                    id="odysToggleEditModeBtn"
+                    class="btn btn-outline-secondary odys-touch-target px-3 fw-semibold"
+                    aria-pressed="false">
+                Ödeme Düzelt
+            </button>
         </div>
     </div>
 
-    <hr class="my-3" />
-
-    <!-- Özet Kartları -->
-    <div class="row g-3 mb-3">
-        <div class="col-12 col-sm-4">
+    <!-- 3 Finansal Bilgi Kartı -->
+    <div class="row g-3 mt-2">
+        <div class="col-12 col-md-4">
             <div class="p-3 rounded-3 bg-light border h-100">
-                <div class="small text-muted">Filtrelenen Aktif Tahsilat Toplamı (FR-078)</div>
-                <div class="h5 fw-bold text-success mb-0">@Model.FilteredActiveTotalAmount.ToString("N2") ₺</div>
-                <div class="small text-muted mt-1">@Model.FilteredActiveCount aktif tahsilat kaydı</div>
+                <div class="small text-muted">Toplam Tahakkuk Edilen</div>
+                <div class="h4 fw-bold text-primary mb-0 mt-1" id="odysTotalAccruedValue">
+                    @Model.TotalAccruedAmount.ToString("N2", trCulture) ₺
+                </div>
             </div>
         </div>
-        <div class="col-12 col-sm-4">
+        <div class="col-12 col-md-4">
             <div class="p-3 rounded-3 bg-light border h-100">
-                <div class="small text-muted">İptal Edilen / Düzeltilen Kayıtlar</div>
-                <div class="h5 fw-bold text-secondary mb-0">@Model.FilteredVoidedCount Kayıt</div>
-                <div class="small text-muted mt-1">Geçmiş izi korunur, toplam tahsilata katılmaz</div>
+                <div class="small text-muted">Toplam Tahsilat</div>
+                <div class="h4 fw-bold text-success mb-0 mt-1" id="odysTotalCollectedValue">
+                    @Model.TotalCollectedAmount.ToString("N2", trCulture) ₺
+                </div>
             </div>
         </div>
-        <div class="col-12 col-sm-4">
+        <div class="col-12 col-md-4">
             <div class="p-3 rounded-3 bg-light border h-100">
-                <div class="small text-muted">Son Denetim Hareketleri (BR-09)</div>
-                <div class="h5 fw-bold text-primary mb-0">@Model.RecentAuditLogs.Count Olay</div>
-                <div class="small text-muted mt-1">İptal ve kontrollü düzeltme geçmişi</div>
+                <div class="small text-muted">Toplam Kalan Alacak</div>
+                <div class="h4 fw-bold @(Model.TotalReceivableAmount > 0m ? "text-danger" : "text-success") mb-0 mt-1" id="odysTotalReceivableValue">
+                    @Model.TotalReceivableAmount.ToString("N2", trCulture) ₺
+                </div>
             </div>
         </div>
     </div>
 
-    <!-- Filtre Formu (FR-077) -->
-    <form asp-controller="Schedule" asp-action="PaymentHistory" method="get" class="row g-2 align-items-end pt-3 border-top">
+    <!-- Filtre Çubuğu (Öğrenci, Tarih Aralığı, Ödeme Yöntemi, Durum) -->
+    <form asp-controller="Schedule" asp-action="PaymentHistory" method="get" class="row g-2 align-items-end mt-3 pt-3 border-top">
         <div class="col-12 col-md-3">
             <label for="filterStudentId" class="form-label small fw-semibold mb-1">Öğrenci</label>
             <select id="filterStudentId" name="studentId" class="form-select odys-touch-target">
@@ -78,7 +75,7 @@
         </div>
 
         <div class="col-6 col-md-2">
-            <label for="filterStartDate" class="form-label small fw-semibold mb-1">Başlangıç Tarihi</label>
+            <label for="filterStartDate" class="form-label small fw-semibold mb-1">Başlangıç</label>
             <input type="date"
                    id="filterStartDate"
                    name="startDate"
@@ -87,7 +84,7 @@
         </div>
 
         <div class="col-6 col-md-2">
-            <label for="filterEndDate" class="form-label small fw-semibold mb-1">Bitiş Tarihi</label>
+            <label for="filterEndDate" class="form-label small fw-semibold mb-1">Bitiş</label>
             <input type="date"
                    id="filterEndDate"
                    name="endDate"
@@ -132,146 +129,185 @@
     </form>
 </section>
 
-<!-- Ödeme Geçmişi Tablosu -->
-<section class="odys-card p-4 mb-4" aria-label="Ödeme Hareketleri">
-    <h2 class="h5 fw-bold mb-3">Tahsilat Hareketleri</h2>
+<!-- Ödeme Geçmişi Tablosu (7 Sütunlu Responsive Tasarım + Sayfalama) -->
+<section class="odys-card odys-payments-results mb-4" aria-label="Ödeme Geçmişi">
+    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-start align-items-sm-center gap-2 px-3 px-md-4 pt-3 pb-2 border-bottom">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <h2 class="h6 fw-bold mb-0">Ödeme Geçmişi</h2>
+            <span class="odys-student-count">
+                Toplam <strong>@Model.TotalMatchingCount</strong> kayıt
+            </span>
+            <span class="odys-student-count odys-student-count-active">
+                Filtrelenen Aktif Tahsilat <strong>@Model.FilteredActiveTotalAmount.ToString("N2", trCulture) ₺</strong>
+            </span>
+        </div>
+        <span id="odysEditModeIndicator" class="badge bg-warning-subtle text-warning-emphasis rounded-pill px-3 py-1 d-none">
+            Düzeltme Modu Aktif — Satırlardan birini seçebilirsiniz
+        </span>
+    </div>
+
     @if (Model.Payments.Count == 0)
     {
-        <div class="p-4 text-center text-muted small bg-light rounded-3 border">
-            Seçilen filtrelere uygun tahsilat kaydı bulunamadı.
+        <div class="p-4 p-md-5 text-center text-muted small">
+            Seçilen filtrelere uygun ödeme kaydı bulunamadı.
         </div>
     }
     else
     {
         <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-                <thead class="table-light">
+            <table class="table table-hover align-middle mb-0 odys-payments-table">
+                <thead>
                     <tr>
-                        <th scope="col">Tahsilat #</th>
-                        <th scope="col">Tarih</th>
-                        <th scope="col">Öğrenci</th>
-                        <th scope="col">Yöntem</th>
-                        <th scope="col">Tutar</th>
-                        <th scope="col">Dağıtılan Dersler</th>
-                        <th scope="col">Durum</th>
-                        <th scope="col" class="text-end">İşlem</th>
+                        <th scope="col">Öğrenci Adı Soyadı</th>
+                        <th scope="col" class="text-end">Ödeme Öncesi Borç</th>
+                        <th scope="col" class="text-end">Yapılan Ödeme</th>
+                        <th scope="col" class="text-end">Ödeme Sonrası Kalan</th>
+                        <th scope="col">Ödeme Tarihi</th>
+                        <th scope="col">Ödeme Yöntemi</th>
+                        <th scope="col" class="text-end">Düzelt</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach (var item in Model.Payments)
                     {
                         <tr class="@(item.IsVoided ? "table-light text-muted" : "")">
-                            <td class="fw-semibold">#@item.PaymentId</td>
-                            <td class="small">@item.ReceivedAtLocal.ToString("dd.MM.yyyy HH:mm")</td>
-                            <td>
-                                <a class="fw-semibold text-decoration-none"
+                            <td data-label="Öğrenci">
+                                <a class="fw-semibold text-decoration-none odys-student-name"
                                    asp-controller="Students"
                                    asp-action="Details"
                                    asp-route-id="@item.StudentId">
                                     @item.StudentFullName
                                 </a>
-                            </td>
-                            <td class="small">@item.MethodText</td>
-                            <td class="fw-bold @(item.IsVoided ? "text-decoration-line-through text-muted" : "text-success")">
-                                @item.Amount.ToString("N2") ₺
-                            </td>
-                            <td class="small">
-                                @if (item.Allocations.Count == 0)
+                                @if (item.IsVoided)
                                 {
-                                    <span class="text-muted">—</span>
-                                }
-                                else
-                                {
-                                    <div class="d-flex flex-wrap gap-1">
-                                        @foreach (var alloc in item.Allocations)
-                                        {
-                                            <span class="badge bg-light text-dark border">
-                                                @alloc.LessonDate.ToString("dd.MM") @alloc.SubjectName (@alloc.AllocatedAmount.ToString("N0") ₺)
-                                            </span>
-                                        }
-                                    </div>
+                                    <span class="badge bg-danger-subtle text-danger-emphasis rounded-pill ms-1">İptal Edildi</span>
                                 }
                                 @if (!string.IsNullOrWhiteSpace(item.Note))
                                 {
-                                    <div class="text-muted mt-1">@item.Note</div>
-                                }
-                                @if (item.IsVoided && !string.IsNullOrWhiteSpace(item.VoidReason))
-                                {
-                                    <div class="text-danger mt-1">İptal gerekçesi: @item.VoidReason</div>
+                                    <div class="small text-muted text-truncate" style="max-width: 240px;" title="@item.Note">@item.Note</div>
                                 }
                             </td>
-                            <td>
-                                @if (item.IsVoided)
+                            <td data-label="Ödeme Öncesi Borç" class="text-md-end fw-semibold">
+                                @if (item.BalanceBeforePayment.HasValue)
                                 {
-                                    <span class="badge bg-danger-subtle text-danger-emphasis rounded-pill">İptal Edildi</span>
+                                    <span>@item.BalanceBeforePayment.Value.ToString("N2", trCulture) ₺</span>
                                 }
                                 else
                                 {
-                                    <span class="odys-status-pill odys-status-active">Aktif</span>
+                                    <span class="text-muted">—</span>
                                 }
                             </td>
-                            <td class="text-end">
-                                <a class="btn btn-outline-primary btn-sm odys-touch-target px-3 fw-semibold"
-                                   asp-controller="Schedule"
-                                   asp-action="PaymentDetails"
-                                   asp-route-id="@item.PaymentId">
-                                    @(item.IsVoided ? "Detay / İz" : "Detay / Düzelt")
-                                </a>
+                            <td data-label="Yapılan Ödeme" class="text-md-end fw-bold @(item.IsVoided ? "text-decoration-line-through text-muted" : "text-success")">
+                                @item.Amount.ToString("N2", trCulture) ₺
+                            </td>
+                            <td data-label="Ödeme Sonrası Kalan" class="text-md-end fw-semibold">
+                                @if (item.BalanceAfterPayment.HasValue)
+                                {
+                                    <span class="@(item.BalanceAfterPayment.Value > 0m ? "text-danger" : "text-success")">
+                                        @item.BalanceAfterPayment.Value.ToString("N2", trCulture) ₺
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </td>
+                            <td data-label="Ödeme Tarihi" class="small text-nowrap">
+                                @item.ReceivedAtLocal.ToString("dd.MM.yyyy HH:mm")
+                            </td>
+                            <td data-label="Ödeme Yöntemi" class="small">
+                                <span class="badge bg-light text-dark border">@item.MethodText</span>
+                            </td>
+                            <td data-label="Düzelt" class="text-md-end">
+                                @if (item.IsVoided)
+                                {
+                                    <button type="button"
+                                            class="btn btn-outline-secondary btn-sm px-3"
+                                            disabled
+                                            title="İptal edilmiş ödeme düzeltilemez">
+                                        Düzelt
+                                    </button>
+                                }
+                                else
+                                {
+                                    <button type="button"
+                                            class="btn btn-outline-primary btn-sm px-3 fw-semibold odys-row-correct-btn"
+                                            disabled
+                                            data-odys-correct-payment-btn
+                                            data-payment-id="@item.PaymentId"
+                                            data-student-name="@item.StudentFullName"
+                                            data-payment-date="@item.ReceivedAtLocal.ToString("dd.MM.yyyy HH:mm")"
+                                            data-payment-amount="@item.Amount.ToString("N2", trCulture)"
+                                            data-payment-method="@item.Method"
+                                            data-payment-note="@(item.Note ?? string.Empty)"
+                                            data-details-url="@Url.Action("PaymentDetails", "Schedule", new { id = item.PaymentId })">
+                                        Düzelt
+                                    </button>
+                                }
                             </td>
                         </tr>
                     }
                 </tbody>
             </table>
         </div>
-    }
-</section>
 
-<!-- Denetim İzi (AuditLogs) Paneli (FR-081, BR-09) -->
-<section class="odys-card p-4" aria-label="Ödeme Değişiklikleri Denetim Geçmişi">
-    <h2 class="h5 fw-bold mb-1">Ödeme Düzeltme ve İptal Denetim Geçmişi (AuditLogs)</h2>
-    <p class="small text-muted mb-3">
-        Ödeme kayıtları üzerinde yapılan tüm yöntem/not güncellemeleri, tutar düzeltmeleri ve iptaller zaman damgasıyla burada saklanır.
-    </p>
-
-    @if (Model.RecentAuditLogs.Count == 0)
-    {
-        <div class="p-3 rounded-3 bg-light border text-muted small">
-            Henüz kaydedilmiş bir ödeme düzeltme veya iptal işlemi bulunmuyor.
-        </div>
-    }
-    else
-    {
-        <div class="table-responsive">
-            <table class="table table-sm align-middle mb-0">
-                <thead class="table-light">
-                    <tr>
-                        <th scope="col">Zaman</th>
-                        <th scope="col">Tahsilat #</th>
-                        <th scope="col">İşlem</th>
-                        <th scope="col">Değişiklik Özeti ve Gerekçe</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var log in Model.RecentAuditLogs)
+        <!-- Sayfalama Çubuğu -->
+        @if (Model.TotalPages > 1)
+        {
+            <nav class="d-flex flex-column flex-sm-row justify-content-between align-items-center gap-2 px-3 px-md-4 py-3 border-top"
+                 aria-label="Ödeme geçmişi sayfalama">
+                <div class="small text-muted">
+                    Sayfa <strong>@Model.CurrentPage</strong> / @Model.TotalPages (@Model.TotalMatchingCount kayıt)
+                </div>
+                <ul class="pagination pagination-sm mb-0">
+                    <li class="page-item @(Model.HasPreviousPage ? "" : "disabled")">
+                        <a class="page-link"
+                           asp-controller="Schedule"
+                           asp-action="PaymentHistory"
+                           asp-route-studentId="@Model.StudentId"
+                           asp-route-startDate="@(Model.StartDate?.ToString("yyyy-MM-dd"))"
+                           asp-route-endDate="@(Model.EndDate?.ToString("yyyy-MM-dd"))"
+                           asp-route-method="@Model.Method"
+                           asp-route-includeVoided="@Model.IncludeVoided"
+                           asp-route-page="@(Model.CurrentPage - 1)">
+                            ← Önceki
+                        </a>
+                    </li>
+                    @for (var p = 1; p <= Model.TotalPages; p++)
                     {
-                        <tr>
-                            <td class="small text-nowrap">@log.OccurredAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
-                            <td class="fw-semibold">
-                                <a class="text-decoration-none"
-                                   asp-controller="Schedule"
-                                   asp-action="PaymentDetails"
-                                   asp-route-id="@log.EntityId">
-                                    #@log.EntityId
-                                </a>
-                            </td>
-                            <td>
-                                <span class="badge rounded-pill @log.ActionBadgeCssClass">@log.ActionBadgeText</span>
-                            </td>
-                            <td class="small">@log.ChangeSummary</td>
-                        </tr>
+                        <li class="page-item @(p == Model.CurrentPage ? "active" : "")">
+                            <a class="page-link"
+                               asp-controller="Schedule"
+                               asp-action="PaymentHistory"
+                               asp-route-studentId="@Model.StudentId"
+                               asp-route-startDate="@(Model.StartDate?.ToString("yyyy-MM-dd"))"
+                               asp-route-endDate="@(Model.EndDate?.ToString("yyyy-MM-dd"))"
+                               asp-route-method="@Model.Method"
+                               asp-route-includeVoided="@Model.IncludeVoided"
+                               asp-route-page="@p">
+                                @p
+                            </a>
+                        </li>
                     }
-                </tbody>
-            </table>
-        </div>
+                    <li class="page-item @(Model.HasNextPage ? "" : "disabled")">
+                        <a class="page-link"
+                           asp-controller="Schedule"
+                           asp-action="PaymentHistory"
+                           asp-route-studentId="@Model.StudentId"
+                           asp-route-startDate="@(Model.StartDate?.ToString("yyyy-MM-dd"))"
+                           asp-route-endDate="@(Model.EndDate?.ToString("yyyy-MM-dd"))"
+                           asp-route-method="@Model.Method"
+                           asp-route-includeVoided="@Model.IncludeVoided"
+                           asp-route-page="@(Model.CurrentPage + 1)">
+                            Sonraki →
+                        </a>
+                    </li>
+                </ul>
+            </nav>
+        }
     }
 </section>
+
+@await Html.PartialAsync("_CollectPaymentModal", Model.AvailableStudents)
+@await Html.PartialAsync("_CorrectPaymentModal")
+

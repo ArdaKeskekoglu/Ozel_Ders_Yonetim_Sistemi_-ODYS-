@@ -413,6 +413,50 @@ public class ScheduleController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RecordAttendanceWithPayment(
+        RecordAttendanceWithPaymentInputViewModel model,
+        CancellationToken cancellationToken = default)
+    {
+        if (!ModelState.IsValid)
+        {
+            var errors = ModelState.Values
+                .SelectMany(v => v.Errors)
+                .Select(e => e.ErrorMessage)
+                .Where(m => !string.IsNullOrWhiteSpace(m))
+                .ToList();
+
+            return BadRequest(new
+            {
+                succeeded = false,
+                errors = errors.Count > 0 ? errors : new List<string> { "Lütfen geçerli bir tutar ve bilgi giriniz." }
+            });
+        }
+
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var result = await _scheduleService.RecordAttendanceWithOptionalPaymentAsync(
+            teacherId,
+            model,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return BadRequest(new
+            {
+                succeeded = false,
+                errors = result.Errors
+            });
+        }
+
+        TempData["SuccessMessage"] = result.InfoMessage;
+        return Ok(new
+        {
+            succeeded = true,
+            message = result.InfoMessage
+        });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> BatchRecordAttendance(
         BatchRecordAttendanceInputViewModel model,
         CancellationToken cancellationToken = default)
@@ -486,6 +530,19 @@ public class ScheduleController : Controller
         RecordFullLessonPaymentInputViewModel model,
         CancellationToken cancellationToken = default)
     {
+        if (!ModelState.IsValid)
+        {
+            TempData["ErrorMessage"] = GetFirstModelStateError() ?? "Geçersiz ödeme tutarı girildi.";
+            if (model.ReturnToDetails)
+            {
+                return RedirectToAction(nameof(Details), new { id = model.LessonId });
+            }
+
+            return RedirectToAction(
+                nameof(Index),
+                model.ReturnDate.HasValue ? new { date = model.ReturnDate.Value.ToString("yyyy-MM-dd") } : null);
+        }
+
         var teacherId = _currentTeacherService.GetRequiredTeacherId();
         var result = await _paymentService.RecordFullLessonPaymentAsync(
             teacherId,
@@ -538,6 +595,23 @@ public class ScheduleController : Controller
         CancellationToken cancellationToken = default)
     {
         var teacherId = _currentTeacherService.GetRequiredTeacherId();
+
+        if (!ModelState.IsValid)
+        {
+            var populatedInvalid = await _paymentService.PrepareStudentBatchPaymentViewModelAsync(
+                teacherId,
+                model.StudentId,
+                model,
+                cancellationToken);
+
+            if (populatedInvalid is null)
+            {
+                return NotFound();
+            }
+
+            return View(populatedInvalid);
+        }
+
         var result = await _paymentService.RecordStudentBatchPaymentAsync(
             teacherId,
             model,
@@ -569,6 +643,92 @@ public class ScheduleController : Controller
     }
 
     [HttpGet]
+    public async Task<IActionResult> StudentOpenCharges(
+        int studentId,
+        CancellationToken cancellationToken = default)
+    {
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var viewModel = await _paymentService.PrepareStudentBatchPaymentViewModelAsync(
+            teacherId,
+            studentId,
+            existingModel: null,
+            cancellationToken);
+
+        if (viewModel is null)
+        {
+            return NotFound(new { succeeded = false, errors = new[] { "Öğrenci bulunamadı veya hesabınıza ait değil." } });
+        }
+
+        var trCulture = System.Globalization.CultureInfo.GetCultureInfo("tr-TR");
+        return Ok(new
+        {
+            succeeded = true,
+            studentId = viewModel.StudentId,
+            studentFullName = viewModel.StudentFullName,
+            totalRemainingBalance = viewModel.TotalRemainingBalance,
+            totalRemainingBalanceFormatted = viewModel.TotalRemainingBalance.ToString("N2", trCulture),
+            openCharges = viewModel.OpenCharges.Select(c => new
+            {
+                lessonChargeId = c.LessonChargeId,
+                lessonId = c.LessonId,
+                subjectName = c.SubjectName,
+                lessonDate = c.LessonDate.ToString("dd.MM.yyyy"),
+                dayNameTr = c.DayNameTr,
+                timeRangeText = c.TimeRangeText,
+                chargeAmount = c.ChargeAmount,
+                paidAmount = c.PaidAmount,
+                remainingBalance = c.RemainingBalance,
+                remainingBalanceFormatted = c.RemainingBalance.ToString("N2", trCulture)
+            })
+        });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RecordBatchPaymentAjax(
+        StudentBatchPaymentViewModel model,
+        CancellationToken cancellationToken = default)
+    {
+        if (!ModelState.IsValid)
+        {
+            var errors = ModelState.Values
+                .SelectMany(v => v.Errors)
+                .Select(e => e.ErrorMessage)
+                .Where(m => !string.IsNullOrWhiteSpace(m))
+                .ToList();
+
+            return BadRequest(new
+            {
+                succeeded = false,
+                errors = errors.Count > 0 ? errors : new List<string> { "Lütfen geçerli bir ödeme tutarı ve öğrenci seçiniz." }
+            });
+        }
+
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var result = await _paymentService.RecordStudentBatchPaymentAsync(
+            teacherId,
+            model,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return BadRequest(new
+            {
+                succeeded = false,
+                errors = result.Errors
+            });
+        }
+
+        TempData["SuccessMessage"] = result.InfoMessage;
+        return Ok(new
+        {
+            succeeded = true,
+            paymentId = result.Payment?.Id,
+            message = result.InfoMessage
+        });
+    }
+
+    [HttpGet]
     public async Task<IActionResult> Receivables(
         string? searchTerm = null,
         bool onlyWithOpenBalance = false,
@@ -591,6 +751,7 @@ public class ScheduleController : Controller
         DateOnly? endDate = null,
         PaymentMethod? method = null,
         bool includeVoided = true,
+        int page = 1,
         CancellationToken cancellationToken = default)
     {
         var teacherId = _currentTeacherService.GetRequiredTeacherId();
@@ -601,6 +762,8 @@ public class ScheduleController : Controller
             endDate,
             method,
             includeVoided,
+            page,
+            pageSize: 15,
             cancellationToken);
 
         return View(viewModel);
@@ -655,6 +818,12 @@ public class ScheduleController : Controller
         CorrectPaymentInputViewModel model,
         CancellationToken cancellationToken = default)
     {
+        if (!ModelState.IsValid)
+        {
+            TempData["ErrorMessage"] = GetFirstModelStateError() ?? "Geçersiz düzeltme tutarı veya gerekçesi girildi.";
+            return RedirectToAction(nameof(PaymentDetails), new { id = model.PaymentId });
+        }
+
         var teacherId = _currentTeacherService.GetRequiredTeacherId();
         var result = await _paymentService.CorrectPaymentAsync(
             teacherId,
@@ -669,6 +838,95 @@ public class ScheduleController : Controller
 
         TempData["SuccessMessage"] = result.InfoMessage;
         return RedirectToAction(nameof(PaymentDetails), new { id = result.Payment?.Id ?? model.PaymentId });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> PaymentCorrectionPreview(
+        int id,
+        CancellationToken cancellationToken = default)
+    {
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var preview = await _paymentService.GetPaymentCorrectionPreviewAsync(
+            teacherId,
+            id,
+            cancellationToken);
+
+        if (preview is null)
+        {
+            return NotFound(new
+            {
+                succeeded = false,
+                errors = new[] { "Düzeltilecek aktif ödeme kaydı bulunamadı veya hesabınıza ait değil." }
+            });
+        }
+
+        var trCulture = System.Globalization.CultureInfo.GetCultureInfo("tr-TR");
+        return Ok(new
+        {
+            succeeded = true,
+            paymentId = preview.PaymentId,
+            studentId = preview.StudentId,
+            studentFullName = preview.StudentFullName,
+            receivedAtText = preview.ReceivedAtLocal.ToString("dd.MM.yyyy HH:mm"),
+            currentAmount = preview.CurrentAmount,
+            currentAmountFormatted = preview.CurrentAmount.ToString("N2", trCulture),
+            currentMethod = preview.CurrentMethod.ToString(),
+            currentNote = preview.CurrentNote ?? string.Empty,
+            studentTotalAccrued = preview.StudentTotalAccrued,
+            studentTotalAccruedFormatted = preview.StudentTotalAccrued.ToString("N2", trCulture),
+            studentOtherActivePaymentsTotal = preview.StudentOtherActivePaymentsTotal,
+            studentCurrentRemainingDebt = preview.StudentCurrentRemainingDebt,
+            studentCurrentRemainingDebtFormatted = preview.StudentCurrentRemainingDebt.ToString("N2", trCulture),
+            maxSafeCorrectableAmount = preview.MaxSafeCorrectableAmount,
+            maxSafeCorrectableAmountFormatted = preview.MaxSafeCorrectableAmount.ToString("N2", trCulture),
+            subsequentActivePaymentsCount = preview.SubsequentActivePaymentsCount,
+            hasSubsequentPayments = preview.HasSubsequentPayments
+        });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CorrectPaymentAjax(
+        CorrectPaymentInputViewModel model,
+        CancellationToken cancellationToken = default)
+    {
+        if (!ModelState.IsValid)
+        {
+            var errors = ModelState.Values
+                .SelectMany(v => v.Errors)
+                .Select(e => e.ErrorMessage)
+                .Where(m => !string.IsNullOrWhiteSpace(m))
+                .ToList();
+
+            return BadRequest(new
+            {
+                succeeded = false,
+                errors = errors.Count > 0 ? errors : new List<string> { "Lütfen geçerli bir düzeltme tutarı ve gerekçesi giriniz." }
+            });
+        }
+
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var result = await _paymentService.CorrectPaymentAsync(
+            teacherId,
+            model,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return BadRequest(new
+            {
+                succeeded = false,
+                errors = result.Errors
+            });
+        }
+
+        TempData["SuccessMessage"] = result.InfoMessage;
+        return Ok(new
+        {
+            succeeded = true,
+            paymentId = result.Payment?.Id ?? model.PaymentId,
+            message = result.InfoMessage
+        });
     }
 
     [HttpGet]
@@ -694,4 +952,10 @@ public class ScheduleController : Controller
 
         return View(viewModel);
     }
+
+    private string? GetFirstModelStateError() =>
+        ModelState.Values
+            .SelectMany(v => v.Errors)
+            .Select(e => e.ErrorMessage)
+            .FirstOrDefault(m => !string.IsNullOrWhiteSpace(m));
 }

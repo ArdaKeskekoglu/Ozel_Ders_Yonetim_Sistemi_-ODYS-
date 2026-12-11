@@ -66,8 +66,9 @@ public interface IPaymentService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Öğretmenin tahsilat geçmişini tarih aralığı, öğrenci, ödeme yöntemi ve iptal durumuna göre filtreleyerek
-    /// denetim izi kayıtlarıyla birlikte getirir (FR-076, FR-077, FR-078, FR-081).
+    /// Öğretmenin tahsilat geçmişini tarih aralığı, öğrenci, ödeme yöntemi ve iptal durumuna göre filtreleyerek,
+    /// 3 genel finansal kart toplamı, satır bazlı tarihsel bakiyeler, sayfalama ve denetim izi kayıtlarıyla getirir
+    /// (FR-076..FR-079, FR-081, C1).
     /// </summary>
     Task<PaymentHistoryViewModel> GetPaymentHistoryAsync(
         string teacherId,
@@ -76,6 +77,8 @@ public interface IPaymentService
         DateOnly? endDate = null,
         PaymentMethod? method = null,
         bool includeVoided = true,
+        int page = 1,
+        int pageSize = 15,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -83,6 +86,15 @@ public interface IPaymentService
     /// denetim geçmişini (AuditLogs) getirir (FR-080, FR-081, BR-09).
     /// </summary>
     Task<PaymentDetailsViewModel?> GetPaymentDetailsAsync(
+        string teacherId,
+        int paymentId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ödeme Düzelt modalı için öğrencinin toplam tahakkukunu, diğer aktif ödemelerini, mevcut borcunu,
+    /// maksimum güvenli düzeltme tutarını ve sonraki aktif ödeme sayısını önizleme olarak döner (Aşama C3).
+    /// </summary>
+    Task<PaymentCorrectionPreviewViewModel?> GetPaymentCorrectionPreviewAsync(
         string teacherId,
         int paymentId,
         CancellationToken cancellationToken = default);

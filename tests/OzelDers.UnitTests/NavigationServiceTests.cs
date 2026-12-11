@@ -24,12 +24,23 @@ public class NavigationServiceTests
             items.Select(i => i.Title).ToArray());
 
         Assert.DoesNotContain(items, i => i.Key == "subjects");
-        Assert.All(items.Take(3), i => Assert.Null(i.BadgeText));
-        Assert.All(items.Skip(3), i =>
-        {
-            Assert.Equal("Yakında", i.BadgeText);
-            Assert.False(i.IsActive);
-        });
+
+        // Ana Sayfa, Öğrenciler, Ders Programı, Ders Geçmişi ve Ödemeler aktif olmalı
+        Assert.All(items.Take(5), i => Assert.Null(i.BadgeText));
+
+        var lessonsItem = Assert.Single(items, i => i.Key == "lessons");
+        Assert.Equal("Schedule", lessonsItem.Controller);
+        Assert.Equal("LessonHistory", lessonsItem.Action);
+
+        var paymentsItem = Assert.Single(items, i => i.Key == "payments");
+        Assert.Equal("Schedule", paymentsItem.Controller);
+        Assert.Equal("PaymentHistory", paymentsItem.Action);
+
+        // Yalnızca Raporlar henüz Yakında durumunda kalmalı (Faz 40-42)
+        var reportsItem = Assert.Single(items.Skip(5));
+        Assert.Equal("reports", reportsItem.Key);
+        Assert.Equal("Yakında", reportsItem.BadgeText);
+        Assert.False(reportsItem.IsActive);
     }
 
     [Fact]
@@ -42,6 +53,25 @@ public class NavigationServiceTests
         var activeItems = items.Where(i => i.IsActive).ToList();
         var singleActive = Assert.Single(activeItems);
         Assert.Equal("students", singleActive.Key);
+    }
+
+    [Theory]
+    [InlineData("Index", "schedule")]
+    [InlineData("Details", "schedule")]
+    [InlineData("PendingAttendance", "schedule")]
+    [InlineData("LessonHistory", "lessons")]
+    [InlineData("Receivables", "payments")]
+    [InlineData("PaymentHistory", "payments")]
+    [InlineData("PaymentDetails", "payments")]
+    [InlineData("StudentBatchPayment", "payments")]
+    public void GetSidebarItems_DistinguishesScheduleLessonsAndPaymentsActions(string actionName, string expectedActiveKey)
+    {
+        var service = new NavigationService();
+
+        var items = service.GetSidebarItems("Schedule", actionName);
+
+        var singleActive = Assert.Single(items, i => i.IsActive);
+        Assert.Equal(expectedActiveKey, singleActive.Key);
     }
 
     [Fact]

@@ -1089,6 +1089,207 @@ public class ScheduleService : IScheduleService
             cancellationToken);
     }
 
+    public async Task<ScheduleLessonOperationResult> RecordAttendanceWithOptionalPaymentAsync(
+        string teacherId,
+        RecordAttendanceWithPaymentInputViewModel model,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+
+        if (string.IsNullOrWhiteSpace(teacherId))
+        {
+            return Fail("Öğretmen kimliği doğrulanamadı.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(model.Note) && model.Note.Trim().Length > 500)
+        {
+            return Fail("Not en fazla 500 karakter olabilir.");
+        }
+
+        decimal? normalizedPaymentAmount = null;
+        if (model.BroughtPayment)
+        {
+            if (!model.PaymentAmount.HasValue || model.PaymentAmount.Value <= 0m)
+            {
+                return Fail("'Para getirdi' seçeneği için 0'dan büyük geçerli bir tutar girmelisiniz.");
+            }
+
+            normalizedPaymentAmount = decimal.Round(model.PaymentAmount.Value, 2);
+        }
+
+        return await ExecuteTeacherAtomicScheduleWriteAsync(
+            teacherId,
+            async ct =>
+            {
+                var lesson = await GetOwnedLessonAsync(teacherId, model.LessonId, ct);
+                if (lesson is null || lesson.StudentSubject?.Student is null || lesson.StudentSubject.Subject is null)
+                {
+                    return Fail("Yoklaması kaydedilmek istenen ders oturumu bulunamadı veya bu ders üzerinde yetkiniz yok.");
+                }
+
+                // Mükerrer gönderim koruması: Zaten 'Geldi' işaretlenmiş derste çift tahakkuk veya çift tahsilat engellenir.
+                // Yetkili yoklama düzeltmesi ayrı olarak RecordAttendanceAsync üzerinden korunur.
+                if (lesson.AttendanceStatus == LessonAttendanceStatus.Attended && lesson.Status == LessonStatus.Completed)
+                {
+                    return Fail("Bu dersin yoklaması zaten 'Geldi' olarak kaydedilmiş. Çift işlem oluşmaması için tekrarlanmadı; düzeltme gerekiyorsa ders detayını kullanınız.");
+                }
+
+                var utcNow = DateTime.UtcNow;
+                var studentId = lesson.StudentSubject.StudentId;
+                var studentName = lesson.StudentSubject.Student.FullName;
+                var subjectName = lesson.StudentSubject.Subject.Name;
+                var startLocal = TimeZoneInfo.ConvertTimeFromUtc(
+                    DateTime.SpecifyKind(lesson.StartUtc, DateTimeKind.Utc),
+                    _timeZone);
+
+                // Ödeme getirildiyse, veritabanına HİÇBİR değişiklik yazmadan önce öğrencinin bu ders dahil
+                // toplam açık borcunu hesapla ve BR-07 aşırı tahsilat kontrolünü yap (tam atomiklik).
+                List<(LessonCharge? ExistingCharge, bool IsCurrentLesson, DateTime LessonStartUtc, decimal RemainingBalance)>? openQueue = null;
+                decimal totalOpenBalanceAfterAccrual = 0m;
+
+                if (model.BroughtPayment && normalizedPaymentAmount.HasValue)
+                {
+                    var otherActiveCharges = await _dbContext.LessonCharges
+                        .Include(lc => lc.PaymentAllocations)
+                        .ThenInclude(pa => pa.Payment)
+                        .Include(lc => lc.Lesson)
+                        .ThenInclude(l => l!.StudentSubject)
+                        .Where(lc =>
+                            lc.LessonId != lesson.Id &&
+                            lc.State == LessonChargeState.Active &&
+                            lc.Amount > 0m &&
+                            lc.Lesson != null &&
+                            lc.Lesson.StudentSubject != null &&
+                            lc.Lesson.StudentSubject.StudentId == studentId &&
+                            lc.Lesson.StudentSubject.Student != null &&
+                            lc.Lesson.StudentSubject.Student.TeacherId == teacherId)
+                        .ToListAsync(ct);
+
+                    openQueue = new List<(LessonCharge?, bool, DateTime, decimal)>();
+
+                    foreach (var charge in otherActiveCharges)
+                    {
+                        var alreadyPaid = charge.PaymentAllocations
+                            .Where(pa => pa.Payment is not null && !pa.Payment.VoidedAtUtc.HasValue)
+                            .Sum(pa => pa.Amount);
+
+                        var remaining = decimal.Round(charge.Amount - alreadyPaid, 2);
+                        if (remaining > 0m)
+                        {
+                            openQueue.Add((charge, false, charge.Lesson!.StartUtc, remaining));
+                        }
+                    }
+
+                    // Bu dersin tahakkuk tutarından (varsa daha önce ödenmiş kısım düşülerek) kalanını kuyruğa ekle
+                    decimal currentLessonAlreadyPaid = 0m;
+                    if (lesson.Charge is not null)
+                    {
+                        currentLessonAlreadyPaid = await _dbContext.PaymentAllocations
+                            .Where(pa =>
+                                pa.LessonChargeId == lesson.Charge.Id &&
+                                pa.Payment != null &&
+                                !pa.Payment.VoidedAtUtc.HasValue)
+                            .SumAsync(pa => (decimal?)pa.Amount, ct) ?? 0m;
+                    }
+
+                    var currentLessonRemaining = Math.Max(0m, decimal.Round(lesson.SessionFeeSnapshot - currentLessonAlreadyPaid, 2));
+                    if (currentLessonRemaining > 0m)
+                    {
+                        openQueue.Add((lesson.Charge, true, lesson.StartUtc, currentLessonRemaining));
+                    }
+
+                    openQueue = openQueue
+                        .OrderBy(item => item.LessonStartUtc)
+                        .ThenBy(item => item.IsCurrentLesson ? 1 : 0)
+                        .ToList();
+
+                    totalOpenBalanceAfterAccrual = decimal.Round(openQueue.Sum(item => item.RemainingBalance), 2);
+                    if (normalizedPaymentAmount.Value > totalOpenBalanceAfterAccrual)
+                    {
+                        return Fail($"Girilen tahsilat tutarı ({normalizedPaymentAmount.Value:N2} ₺), öğrencinin bu ders dahil toplam açık borcunu ({totalOpenBalanceAfterAccrual:N2} ₺) aşamaz (BR-07).");
+                    }
+                }
+
+                // Tüm doğrulamalar geçti -> Yoklama + Tahakkuk + (varsa) Tahsilat tek SaveChangesAsync ile atomik kaydedilir
+                lesson.AttendanceStatus = LessonAttendanceStatus.Attended;
+                lesson.Status = LessonStatus.Completed;
+                lesson.AttendanceVerifiedAtUtc = utcNow;
+                lesson.FeeDecision = LessonFeeDecision.Charge;
+                lesson.FeeDecisionAtUtc = utcNow;
+
+                var trimmedNote = string.IsNullOrWhiteSpace(model.Note) ? null : model.Note.Trim();
+                if (!string.IsNullOrWhiteSpace(trimmedNote))
+                {
+                    var noteTag = $"[Yoklama (Öğrenci Geldi): {trimmedNote}]";
+                    lesson.Notes = AppendNoteWithLimit(lesson.Notes, noteTag);
+                }
+
+                await SynchronizeLessonChargeAsync(lesson, trimmedNote, ct);
+
+                if (model.BroughtPayment && normalizedPaymentAmount.HasValue && openQueue is not null)
+                {
+                    var paymentAmount = normalizedPaymentAmount.Value;
+                    var payment = new Payment
+                    {
+                        TeacherId = teacherId,
+                        StudentId = studentId,
+                        Amount = paymentAmount,
+                        ReceivedAtUtc = utcNow,
+                        Method = model.PaymentMethod,
+                        Note = trimmedNote ?? $"{startLocal:dd.MM.yyyy} {subjectName} dersi yoklama sırasında tahsilat"
+                    };
+
+                    var remainingToDistribute = paymentAmount;
+                    foreach (var item in openQueue)
+                    {
+                        if (remainingToDistribute <= 0m)
+                        {
+                            break;
+                        }
+
+                        var allocated = Math.Min(item.RemainingBalance, remainingToDistribute);
+                        var targetCharge = item.IsCurrentLesson ? lesson.Charge! : item.ExistingCharge!;
+
+                        payment.Allocations.Add(new PaymentAllocation
+                        {
+                            Payment = payment,
+                            LessonCharge = targetCharge,
+                            Amount = allocated
+                        });
+
+                        remainingToDistribute = decimal.Round(remainingToDistribute - allocated, 2);
+                    }
+
+                    _dbContext.Payments.Add(payment);
+                    await _dbContext.SaveChangesAsync(ct);
+
+                    var newStudentRemaining = decimal.Round(totalOpenBalanceAfterAccrual - paymentAmount, 2);
+                    var paidMessage =
+                        $"{studentName} — '{subjectName}' ({startLocal:dd.MM.yyyy HH:mm}) dersi 'Geldi' olarak kaydedildi ve {paymentAmount:N2} ₺ tahsilat işlendi. Öğrencinin kalan borcu: {newStudentRemaining:N2} ₺.";
+
+                    return new ScheduleLessonOperationResult(
+                        true,
+                        lesson,
+                        paidMessage,
+                        Array.Empty<string>(),
+                        1);
+                }
+
+                await _dbContext.SaveChangesAsync(ct);
+
+                var unpaidMessage =
+                    $"{studentName} — '{subjectName}' ({startLocal:dd.MM.yyyy HH:mm}) dersi 'Geldi' olarak kaydedildi ve {lesson.SessionFeeSnapshot:N2} ₺ tahakkuk ettirildi (Ödeme alınmadı).";
+
+                return new ScheduleLessonOperationResult(
+                    true,
+                    lesson,
+                    unpaidMessage,
+                    Array.Empty<string>(),
+                    1);
+            },
+            cancellationToken);
+    }
+
     public async Task<PendingAttendanceListViewModel> GetPendingAttendanceLessonsAsync(
         string teacherId,
         DateOnly? weekReferenceDate = null,

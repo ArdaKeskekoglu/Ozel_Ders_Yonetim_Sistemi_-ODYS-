@@ -19,6 +19,9 @@ public class PaymentService : IPaymentService
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> TeacherPaymentLocks =
         new(StringComparer.Ordinal);
 
+    private static readonly ConcurrentDictionary<string, DateTime> ProcessedClientRequestIds =
+        new(StringComparer.Ordinal);
+
     private readonly ApplicationDbContext _dbContext;
     private readonly TimeZoneInfo _timeZone;
 
@@ -200,6 +203,16 @@ public class PaymentService : IPaymentService
             teacherId,
             async ct =>
             {
+                string? requestKey = null;
+                if (!string.IsNullOrWhiteSpace(model.ClientRequestId))
+                {
+                    requestKey = $"{teacherId}:{model.ClientRequestId.Trim()}";
+                    if (ProcessedClientRequestIds.ContainsKey(requestKey))
+                    {
+                        return Fail("Bu tahsilat işlemi zaten kaydedildi. Çift tahsilat oluşmaması için istek tekrarlanmadı.");
+                    }
+                }
+
                 var student = await _dbContext.Students
                     .AsNoTracking()
                     .FirstOrDefaultAsync(
@@ -350,6 +363,11 @@ public class PaymentService : IPaymentService
 
                 _dbContext.Payments.Add(payment);
                 await _dbContext.SaveChangesAsync(ct);
+
+                if (requestKey is not null)
+                {
+                    ProcessedClientRequestIds[requestKey] = utcNow;
+                }
 
                 var fullyClosedCount = plannedAllocations.Count(a =>
                 {
@@ -515,12 +533,17 @@ public class PaymentService : IPaymentService
         DateOnly? endDate = null,
         PaymentMethod? method = null,
         bool includeVoided = true,
+        int page = 1,
+        int pageSize = 15,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(teacherId))
         {
             throw new UnauthorizedAccessException("Ödeme geçmişini görüntülemek için öğretmen oturumu gereklidir.");
         }
+
+        var normalizedPageSize = Math.Clamp(pageSize, 5, 100);
+        var requestedPage = Math.Max(1, page);
 
         var availableStudents = await _dbContext.Students
             .AsNoTracking()
@@ -536,6 +559,38 @@ public class PaymentService : IPaymentService
             })
             .ToListAsync(cancellationToken);
 
+        // 1. Üst bölümdeki 3 genel finansal kart ve tarihsel bakiye hesabı için öğretmenin tüm geçerli tahakkuk ve ödemelerini al
+        var allActiveCharges = await _dbContext.LessonCharges
+            .AsNoTracking()
+            .Include(lc => lc.PaymentAllocations)
+            .ThenInclude(pa => pa.Payment)
+            .Include(lc => lc.Lesson)
+            .ThenInclude(l => l!.StudentSubject)
+            .Where(lc =>
+                lc.State == LessonChargeState.Active &&
+                lc.Amount > 0m &&
+                lc.Lesson != null &&
+                lc.Lesson.StudentSubject != null &&
+                lc.Lesson.StudentSubject.Student != null &&
+                lc.Lesson.StudentSubject.Student.TeacherId == teacherId)
+            .ToListAsync(cancellationToken);
+
+        decimal globalTotalAccrued = 0m;
+        decimal globalTotalCollected = 0m;
+        foreach (var lc in allActiveCharges)
+        {
+            var paidOnCharge = lc.PaymentAllocations
+                .Where(pa => pa.Payment is not null && !pa.Payment.VoidedAtUtc.HasValue)
+                .Sum(pa => pa.Amount);
+
+            globalTotalAccrued += lc.Amount;
+            globalTotalCollected += Math.Min(lc.Amount, paidOnCharge);
+        }
+
+        globalTotalAccrued = decimal.Round(globalTotalAccrued, 2);
+        globalTotalCollected = decimal.Round(globalTotalCollected, 2);
+
+        // 2. Filtrelenmiş ödeme geçmişi sorgusu (kararlı sıralama: ReceivedAtUtc DESC, Id DESC)
         var query = _dbContext.Payments
             .AsNoTracking()
             .Include(p => p.Student)
@@ -577,16 +632,54 @@ public class PaymentService : IPaymentService
             query = query.Where(p => !p.VoidedAtUtc.HasValue);
         }
 
-        var rawPayments = await query
+        var filteredAllPayments = await query
             .OrderByDescending(p => p.ReceivedAtUtc)
             .ThenByDescending(p => p.Id)
             .ToListAsync(cancellationToken);
 
-        var paymentItems = rawPayments
-            .Select(MapToPaymentHistoryItem)
+        var totalMatchingCount = filteredAllPayments.Count;
+        var filteredActiveCount = filteredAllPayments.Count(p => !p.VoidedAtUtc.HasValue);
+        var filteredActiveTotalAmount = decimal.Round(
+            filteredAllPayments.Where(p => !p.VoidedAtUtc.HasValue).Sum(p => p.Amount),
+            2);
+        var filteredVoidedCount = totalMatchingCount - filteredActiveCount;
+
+        var totalPages = totalMatchingCount == 0
+            ? 1
+            : (int)Math.Ceiling(totalMatchingCount / (double)normalizedPageSize);
+        var currentPage = Math.Min(requestedPage, totalPages);
+
+        var pagedRawPayments = filteredAllPayments
+            .Skip((currentPage - 1) * normalizedPageSize)
+            .Take(normalizedPageSize)
             .ToList();
 
-        var activeItems = paymentItems.Where(p => !p.IsVoided).ToList();
+        // 3. Yalnızca mevcut sayfada yer alan öğrencilerin tarihsel "Ödeme Öncesi Borç" ve "Ödeme Sonrası Kalan" değerlerini hesapla
+        var pageStudentIds = pagedRawPayments
+            .Select(p => p.StudentId)
+            .Distinct()
+            .ToHashSet();
+
+        var historicalBalanceLookup = await ComputeHistoricalPaymentBalancesAsync(
+            teacherId,
+            pageStudentIds,
+            allActiveCharges,
+            cancellationToken);
+
+        var paymentItems = pagedRawPayments
+            .Select(p =>
+            {
+                decimal? before = null;
+                decimal? after = null;
+                if (!p.VoidedAtUtc.HasValue && historicalBalanceLookup.TryGetValue(p.Id, out var bal))
+                {
+                    before = bal.Before;
+                    after = bal.After;
+                }
+
+                return MapToPaymentHistoryItem(p, before, after);
+            })
+            .ToList();
 
         var recentAuditLogs = await _dbContext.AuditLogs
             .AsNoTracking()
@@ -611,13 +704,96 @@ public class PaymentService : IPaymentService
             EndDate = endDate,
             Method = method,
             IncludeVoided = includeVoided,
-            FilteredActiveTotalAmount = decimal.Round(activeItems.Sum(p => p.Amount), 2),
-            FilteredActiveCount = activeItems.Count,
-            FilteredVoidedCount = paymentItems.Count - activeItems.Count,
+            TotalAccruedAmount = globalTotalAccrued,
+            TotalCollectedAmount = globalTotalCollected,
+            FilteredActiveTotalAmount = filteredActiveTotalAmount,
+            FilteredActiveCount = filteredActiveCount,
+            FilteredVoidedCount = filteredVoidedCount,
+            CurrentPage = currentPage,
+            PageSize = normalizedPageSize,
+            TotalMatchingCount = totalMatchingCount,
             AvailableStudents = availableStudents,
             Payments = paymentItems,
             RecentAuditLogs = recentAuditLogs
         };
+    }
+
+    /// <summary>
+    /// Verilen öğrenciler için her aktif ödemenin (ReceivedAtUtc, Id) kronolojik sırasına göre
+    /// "Ödeme Öncesi Borç" ve "Ödeme Sonrası Kalan" bakiyelerini deterministik olarak hesaplar.
+    /// İlgili ödeme anına kadar tahakkuk etmiş (veya o/önceki ödemelerce dağıtım görmüş) geçerli tahakkuklar ile
+    /// önceki aktif ödemeler dikkate alınır.
+    /// </summary>
+    private async Task<Dictionary<int, (decimal Before, decimal After)>> ComputeHistoricalPaymentBalancesAsync(
+        string teacherId,
+        HashSet<int> studentIds,
+        IReadOnlyList<LessonCharge> allTeacherActiveCharges,
+        CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<int, (decimal Before, decimal After)>();
+        if (studentIds.Count == 0)
+        {
+            return result;
+        }
+
+        var studentActivePayments = await _dbContext.Payments
+            .AsNoTracking()
+            .Include(p => p.Allocations)
+            .Where(p =>
+                p.TeacherId == teacherId &&
+                !p.VoidedAtUtc.HasValue &&
+                studentIds.Contains(p.StudentId))
+            .OrderBy(p => p.ReceivedAtUtc)
+            .ThenBy(p => p.Id)
+            .ToListAsync(cancellationToken);
+
+        var chargesByStudent = allTeacherActiveCharges
+            .Where(lc => studentIds.Contains(lc.Lesson!.StudentSubject!.StudentId))
+            .GroupBy(lc => lc.Lesson!.StudentSubject!.StudentId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var paymentsByStudent = studentActivePayments
+            .GroupBy(p => p.StudentId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        foreach (var studentId in studentIds)
+        {
+            if (!paymentsByStudent.TryGetValue(studentId, out var orderedPayments))
+            {
+                continue;
+            }
+
+            chargesByStudent.TryGetValue(studentId, out var studentCharges);
+            studentCharges ??= new List<LessonCharge>();
+
+            decimal cumulativePaidBefore = 0m;
+            var referencedChargeIdsSoFar = new HashSet<int>();
+
+            foreach (var payment in orderedPayments)
+            {
+                foreach (var alloc in payment.Allocations)
+                {
+                    referencedChargeIdsSoFar.Add(alloc.LessonChargeId);
+                }
+
+                // Bu ödeme anına kadar tahakkuk etmiş veya bu/önceki ödemelerce dağıtılmış tüm geçerli tahakkuklar
+                var accruedUpToPayment = decimal.Round(
+                    studentCharges
+                        .Where(lc =>
+                            lc.AccruedAtUtc <= payment.ReceivedAtUtc ||
+                            referencedChargeIdsSoFar.Contains(lc.Id))
+                        .Sum(lc => lc.Amount),
+                    2);
+
+                var balanceBefore = Math.Max(0m, decimal.Round(accruedUpToPayment - cumulativePaidBefore, 2));
+                var balanceAfter = Math.Max(0m, decimal.Round(balanceBefore - payment.Amount, 2));
+
+                result[payment.Id] = (balanceBefore, balanceAfter);
+                cumulativePaidBefore = decimal.Round(cumulativePaidBefore + payment.Amount, 2);
+            }
+        }
+
+        return result;
     }
 
     public async Task<PaymentDetailsViewModel?> GetPaymentDetailsAsync(
@@ -687,6 +863,109 @@ public class PaymentService : IPaymentService
             Payment = MapToPaymentHistoryItem(payment),
             MaxCorrectableAmount = decimal.Round(maxCorrectable, 2),
             AuditLogs = auditLogs
+        };
+    }
+
+    public async Task<PaymentCorrectionPreviewViewModel?> GetPaymentCorrectionPreviewAsync(
+        string teacherId,
+        int paymentId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(teacherId))
+        {
+            throw new UnauthorizedAccessException("Ödeme düzeltme önizlemesi için öğretmen oturumu gereklidir.");
+        }
+
+        var payment = await _dbContext.Payments
+            .AsNoTracking()
+            .Include(p => p.Student)
+            .Include(p => p.Allocations)
+            .FirstOrDefaultAsync(
+                p => p.Id == paymentId && p.TeacherId == teacherId && !p.VoidedAtUtc.HasValue,
+                cancellationToken);
+
+        if (payment is null)
+        {
+            return null;
+        }
+
+        var studentActiveCharges = await _dbContext.LessonCharges
+            .AsNoTracking()
+            .Include(lc => lc.PaymentAllocations)
+            .ThenInclude(pa => pa.Payment)
+            .Include(lc => lc.Lesson)
+            .Where(lc =>
+                lc.State == LessonChargeState.Active &&
+                lc.Amount > 0m &&
+                lc.Lesson != null &&
+                lc.Lesson.StudentSubject != null &&
+                lc.Lesson.StudentSubject.StudentId == payment.StudentId &&
+                lc.Lesson.StudentSubject.Student != null &&
+                lc.Lesson.StudentSubject.Student.TeacherId == teacherId)
+            .ToListAsync(cancellationToken);
+
+        var studentActivePayments = await _dbContext.Payments
+            .AsNoTracking()
+            .Where(p =>
+                p.TeacherId == teacherId &&
+                p.StudentId == payment.StudentId &&
+                !p.VoidedAtUtc.HasValue)
+            .ToListAsync(cancellationToken);
+
+        var studentTotalAccrued = decimal.Round(studentActiveCharges.Sum(lc => lc.Amount), 2);
+        var otherActivePaymentsTotal = decimal.Round(
+            studentActivePayments.Where(p => p.Id != payment.Id).Sum(p => p.Amount),
+            2);
+        var currentTotalPaid = decimal.Round(otherActivePaymentsTotal + payment.Amount, 2);
+        var currentRemainingDebt = Math.Max(0m, decimal.Round(studentTotalAccrued - currentTotalPaid, 2));
+
+        // Bu ödeme tarihine kadar tahakkuk etmiş (veya bu ödemenin zaten bağlı olduğu) aktif tahakkuklarda
+        // diğer ödemelerin dağıtımlarını değiştirmeden kullanılabilecek toplam güvenli kapasite
+        var originalChargeIds = payment.Allocations
+            .Select(a => a.LessonChargeId)
+            .ToHashSet();
+
+        decimal safeAllocationCapacity = 0m;
+        foreach (var charge in studentActiveCharges)
+        {
+            if (!originalChargeIds.Contains(charge.Id) && charge.AccruedAtUtc > payment.ReceivedAtUtc)
+            {
+                continue;
+            }
+
+            var otherActivePaidOnCharge = charge.PaymentAllocations
+                .Where(pa => pa.PaymentId != payment.Id && pa.Payment is not null && !pa.Payment.VoidedAtUtc.HasValue)
+                .Sum(pa => pa.Amount);
+
+            var capacity = Math.Max(0m, decimal.Round(charge.Amount - otherActivePaidOnCharge, 2));
+            safeAllocationCapacity += capacity;
+        }
+
+        var globalMaxByAccrual = Math.Max(0m, decimal.Round(studentTotalAccrued - otherActivePaymentsTotal, 2));
+        var maxSafeCorrectable = decimal.Round(Math.Min(globalMaxByAccrual, safeAllocationCapacity), 2);
+
+        var subsequentActiveCount = studentActivePayments.Count(p =>
+            p.Id != payment.Id &&
+            (p.ReceivedAtUtc > payment.ReceivedAtUtc ||
+             (p.ReceivedAtUtc == payment.ReceivedAtUtc && p.Id > payment.Id)));
+
+        var receivedUtc = DateTime.SpecifyKind(payment.ReceivedAtUtc, DateTimeKind.Utc);
+        var receivedLocal = TimeZoneInfo.ConvertTimeFromUtc(receivedUtc, _timeZone);
+
+        return new PaymentCorrectionPreviewViewModel
+        {
+            PaymentId = payment.Id,
+            StudentId = payment.StudentId,
+            StudentFullName = payment.Student?.FullName ?? $"Öğrenci #{payment.StudentId}",
+            CurrentAmount = payment.Amount,
+            CurrentMethod = payment.Method,
+            CurrentNote = payment.Note,
+            ReceivedAtLocal = receivedLocal,
+            StudentTotalAccrued = studentTotalAccrued,
+            StudentOtherActivePaymentsTotal = otherActivePaymentsTotal,
+            StudentCurrentRemainingDebt = currentRemainingDebt,
+            MaxSafeCorrectableAmount = maxSafeCorrectable,
+            SubsequentActivePaymentsCount = subsequentActiveCount
         };
     }
 
@@ -857,17 +1136,57 @@ public class PaymentService : IPaymentService
                         Array.Empty<string>());
                 }
 
-                // Durum 2: Tutar değişti -> Eski ödeme iptal (Void) edilir, yeni tutar aynı tahakkuklara BR-07 sınırları içinde yeniden dağıtılır
-                var targetCharges = payment.Allocations
-                    .Where(a => a.LessonCharge is not null && a.LessonCharge.State == LessonChargeState.Active)
-                    .Select(a => a.LessonCharge!)
-                    .DistinctBy(lc => lc.Id)
-                    .OrderBy(lc => lc.Lesson?.StartUtc ?? DateTime.MinValue)
+                // Durum 2: Tutar değişti -> Öğrenci toplam tahakkuk ve güvenli dağıtım kontrolleri yapılır (C3, BR-07)
+                var studentActiveCharges = await _dbContext.LessonCharges
+                    .Include(lc => lc.PaymentAllocations)
+                    .ThenInclude(pa => pa.Payment)
+                    .Include(lc => lc.Lesson)
+                    .Where(lc =>
+                        lc.State == LessonChargeState.Active &&
+                        lc.Amount > 0m &&
+                        lc.Lesson != null &&
+                        lc.Lesson.StudentSubject != null &&
+                        lc.Lesson.StudentSubject.StudentId == payment.StudentId &&
+                        lc.Lesson.StudentSubject.Student != null &&
+                        lc.Lesson.StudentSubject.Student.TeacherId == teacherId)
+                    .OrderBy(lc => lc.Lesson!.StartUtc)
+                    .ThenBy(lc => lc.Id)
+                    .ToListAsync(ct);
+
+                var otherActivePaymentsTotal = await _dbContext.Payments
+                    .Where(p =>
+                        p.TeacherId == teacherId &&
+                        p.StudentId == payment.StudentId &&
+                        !p.VoidedAtUtc.HasValue &&
+                        p.Id != payment.Id)
+                    .SumAsync(p => p.Amount, ct);
+
+                var studentTotalActiveAccrued = decimal.Round(studentActiveCharges.Sum(lc => lc.Amount), 2);
+                var projectedTotalActivePayments = decimal.Round(otherActivePaymentsTotal + newAmount, 2);
+
+                if (projectedTotalActivePayments > studentTotalActiveAccrued)
+                {
+                    var excess = decimal.Round(projectedTotalActivePayments - studentTotalActiveAccrued, 2);
+                    return Fail(
+                        $"Düzeltme reddedildi: Öğrencinin toplam geçerli ders tahakkuku {studentTotalActiveAccrued:N2} ₺ iken " +
+                        $"düzeltilmiş toplam aktif ödeme {projectedTotalActivePayments:N2} ₺ oluyor ({excess:N2} ₺ fazla tahsilat).");
+                }
+
+                // Yalnızca bu ödemenin mevcut dağıtıldığı tahakkuklar veya bu ödeme tarihine kadar tahakkuk etmiş
+                // aktif dersler kullanılabilir (gelecek tarihteki derslere veya diğer ödemelerin dağıtımlarına sessizce dokunulmaz)
+                var originalChargeIds = payment.Allocations
+                    .Select(a => a.LessonChargeId)
+                    .ToHashSet();
+
+                var eligibleCharges = studentActiveCharges
+                    .Where(lc => originalChargeIds.Contains(lc.Id) || lc.AccruedAtUtc <= payment.ReceivedAtUtc)
+                    .OrderByDescending(lc => originalChargeIds.Contains(lc.Id))
+                    .ThenBy(lc => lc.Lesson?.StartUtc ?? DateTime.MinValue)
                     .ThenBy(lc => lc.Id)
                     .ToList();
 
                 var chargeCapacities = new List<(LessonCharge Charge, decimal AvailableCapacity)>();
-                foreach (var charge in targetCharges)
+                foreach (var charge in eligibleCharges)
                 {
                     var otherActivePaid = charge.PaymentAllocations
                         .Where(pa => pa.PaymentId != payment.Id && pa.Payment is not null && !pa.Payment.VoidedAtUtc.HasValue)
@@ -880,10 +1199,12 @@ public class PaymentService : IPaymentService
                     }
                 }
 
-                var maxCorrectable = decimal.Round(chargeCapacities.Sum(c => c.AvailableCapacity), 2);
-                if (newAmount > maxCorrectable)
+                var maxSafeCapacity = decimal.Round(chargeCapacities.Sum(c => c.AvailableCapacity), 2);
+                if (newAmount > maxSafeCapacity)
                 {
-                    return Fail($"Düzeltilmiş tutar ({newAmount:N2} ₺), bağlı ders tahakkuklarının toplam açık kapasitesini ({maxCorrectable:N2} ₺) aşamaz (BR-07).");
+                    return Fail(
+                        $"Düzeltme reddedildi: Bu ödeme tarihine kadar tahakkuk etmiş derslerde diğer ödemelerin dağıtımları değiştirilmeden " +
+                        $"dağıtılabilecek en yüksek güvenli tutar {maxSafeCapacity:N2} ₺'dir ({newAmount:N2} ₺ tutarı sonraki/diğer ödemelerin dağıtımlarıyla çakışıyor).");
                 }
 
                 payment.VoidedAtUtc = utcNow;
@@ -959,7 +1280,10 @@ public class PaymentService : IPaymentService
             cancellationToken);
     }
 
-    private PaymentHistoryItemViewModel MapToPaymentHistoryItem(Payment p)
+    private PaymentHistoryItemViewModel MapToPaymentHistoryItem(
+        Payment p,
+        decimal? balanceBeforePayment = null,
+        decimal? balanceAfterPayment = null)
     {
         var receivedUtc = DateTime.SpecifyKind(p.ReceivedAtUtc, DateTimeKind.Utc);
         var receivedLocal = TimeZoneInfo.ConvertTimeFromUtc(receivedUtc, _timeZone);
@@ -997,6 +1321,8 @@ public class PaymentService : IPaymentService
             StudentId = p.StudentId,
             StudentFullName = p.Student?.FullName ?? $"Öğrenci #{p.StudentId}",
             Amount = p.Amount,
+            BalanceBeforePayment = balanceBeforePayment,
+            BalanceAfterPayment = balanceAfterPayment,
             ReceivedAtUtc = receivedUtc,
             ReceivedAtLocal = receivedLocal,
             Method = p.Method,

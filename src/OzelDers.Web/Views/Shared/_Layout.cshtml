@@ -277,10 +277,16 @@
         </div>
     </div>
 
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        @await Html.PartialAsync("_AttendancePaymentModal")
+    }
+
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
     <script src="~/js/info-popover.js" asp-append-version="true"></script>
+    <script src="~/js/attendance-payment-modals.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

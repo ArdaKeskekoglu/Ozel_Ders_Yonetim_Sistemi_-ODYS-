@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using OzelDers.Web.Domain.Enums;
+using OzelDers.Web.Infrastructure;
 
 namespace OzelDers.Web.ViewModels.Schedule;
 
@@ -84,6 +85,18 @@ public class PaymentHistoryItemViewModel
 
     public decimal Amount { get; init; }
 
+    /// <summary>
+    /// Bu ödeme yapılmadan hemen önce öğrencinin geçerli tahakkuk ve önceki tahsilatlarına göre hesaplanan borcu.
+    /// İptal edilmiş (Void) ödemelerde null döner.
+    /// </summary>
+    public decimal? BalanceBeforePayment { get; init; }
+
+    /// <summary>
+    /// Bu ödeme sonrasında öğrencinin kalan borcu (BalanceBeforePayment - Amount).
+    /// İptal edilmiş (Void) ödemelerde null döner.
+    /// </summary>
+    public decimal? BalanceAfterPayment { get; init; }
+
     public DateTime ReceivedAtUtc { get; init; }
 
     public DateTime ReceivedAtLocal { get; init; }
@@ -126,11 +139,32 @@ public class PaymentHistoryViewModel
 
     public bool IncludeVoided { get; init; }
 
+    // Üst bölüm 3 genel finansal bilgi kartı (öğretmenin tüm aktif kayıtları üzerinden)
+    public decimal TotalAccruedAmount { get; init; }
+
+    public decimal TotalCollectedAmount { get; init; }
+
+    public decimal TotalReceivableAmount => Math.Max(0m, decimal.Round(TotalAccruedAmount - TotalCollectedAmount, 2));
+
+    // Filtrelenen toplamlar
     public decimal FilteredActiveTotalAmount { get; init; }
 
     public int FilteredActiveCount { get; init; }
 
     public int FilteredVoidedCount { get; init; }
+
+    // Sayfalama (C1)
+    public int CurrentPage { get; init; } = 1;
+
+    public int PageSize { get; init; } = 15;
+
+    public int TotalMatchingCount { get; init; }
+
+    public int TotalPages => TotalMatchingCount == 0 ? 1 : (int)Math.Ceiling(TotalMatchingCount / (double)PageSize);
+
+    public bool HasPreviousPage => CurrentPage > 1;
+
+    public bool HasNextPage => CurrentPage < TotalPages;
 
     public IReadOnlyList<PaymentStudentFilterOptionViewModel> AvailableStudents { get; init; } =
         Array.Empty<PaymentStudentFilterOptionViewModel>();
@@ -176,6 +210,7 @@ public class CorrectPaymentInputViewModel
     [Required]
     public int PaymentId { get; set; }
 
+    [TurkishCurrency]
     [Required(ErrorMessage = "Lütfen düzeltilmiş tahsilat tutarını giriniz.")]
     [Range(0.01, 1000000, ErrorMessage = "Tahsilat tutarı 0'dan büyük olmalıdır.")]
     public decimal NewAmount { get; set; }
@@ -189,4 +224,37 @@ public class CorrectPaymentInputViewModel
     [Required(ErrorMessage = "Düzeltme gerekçesini belirtmeniz zorunludur.")]
     [StringLength(500, MinimumLength = 3, ErrorMessage = "Düzeltme gerekçesi en az 3, en fazla 500 karakter olmalıdır.")]
     public string Reason { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Ödeme Düzelt modalı açıldığında gösterilen güncel bakiye, maksimum güvenli düzeltme tutarı ve
+/// sonraki geçmiş satırlarına olası etki önizleme modeli (Aşama C3).
+/// </summary>
+public class PaymentCorrectionPreviewViewModel
+{
+    public int PaymentId { get; init; }
+
+    public int StudentId { get; init; }
+
+    public required string StudentFullName { get; init; }
+
+    public decimal CurrentAmount { get; init; }
+
+    public PaymentMethod CurrentMethod { get; init; }
+
+    public string? CurrentNote { get; init; }
+
+    public DateTime ReceivedAtLocal { get; init; }
+
+    public decimal StudentTotalAccrued { get; init; }
+
+    public decimal StudentOtherActivePaymentsTotal { get; init; }
+
+    public decimal StudentCurrentRemainingDebt { get; init; }
+
+    public decimal MaxSafeCorrectableAmount { get; init; }
+
+    public int SubsequentActivePaymentsCount { get; init; }
+
+    public bool HasSubsequentPayments => SubsequentActivePaymentsCount > 0;
 }

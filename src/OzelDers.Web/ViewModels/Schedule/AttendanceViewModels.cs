@@ -1,7 +1,37 @@
 using System.ComponentModel.DataAnnotations;
 using OzelDers.Web.Domain.Enums;
+using OzelDers.Web.Infrastructure;
 
 namespace OzelDers.Web.ViewModels.Schedule;
+
+/// <summary>
+/// "Öğrenci Geldi" yoklama modalından tek atomik işlemde yoklama, ders ücret tahakkuku ve
+/// isteğe bağlı tahsilat (Payment + PaymentAllocation) kaydetmek için kullanılan girdi modeli
+/// (FR-057, FR-058, FR-069..FR-075, BR-06, BR-07, BR-15).
+/// </summary>
+public class RecordAttendanceWithPaymentInputViewModel
+{
+    [Required]
+    public int LessonId { get; set; }
+
+    /// <summary>
+    /// true: "Para getirdi" (Payment + PaymentAllocation oluşturulur);
+    /// false: "Para getirmedi" (yalnızca yoklama + tahakkuk kaydedilir, borç açık kalır).
+    /// </summary>
+    public bool BroughtPayment { get; set; }
+
+    /// <summary>
+    /// Öğrencinin gerçekten getirdiği para miktarı (TL). Bugünkü ders ücretinden az, eşit veya önceki
+    /// açık borçları da kapatacak şekilde fazla olabilir (ancak toplam açık borcu aşamaz).
+    /// </summary>
+    [TurkishCurrency]
+    public decimal? PaymentAmount { get; set; }
+
+    public PaymentMethod PaymentMethod { get; set; } = PaymentMethod.Cash;
+
+    [StringLength(500, ErrorMessage = "Not en fazla 500 karakter olabilir.")]
+    public string? Note { get; set; }
+}
 
 /// <summary>
 /// Tek bir ders oturumu için yoklama ve gerçekleşme durumu kaydetme girdi modeli (FR-057..FR-068).

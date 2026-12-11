@@ -118,13 +118,13 @@
 
                     <div class="col-12 col-sm-6">
                         <label for="NewAmount" class="form-label small fw-semibold">Düzeltilmiş Tutar (₺)</label>
-                        <input type="number"
+                        <input type="text"
+                               inputmode="decimal"
                                id="NewAmount"
                                name="NewAmount"
-                               step="0.01"
-                               min="0.01"
-                               max="@Model.MaxCorrectableAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
-                               value="@payment.Amount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
+                               value="@payment.Amount.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("tr-TR"))"
+                               placeholder="Örn: 1.400,00 veya 600"
+                               autocomplete="off"
                                required
                                class="form-control odys-touch-target fw-semibold" />
                     </div>

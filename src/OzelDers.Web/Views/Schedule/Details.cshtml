@@ -144,12 +144,27 @@
             </div>
         </div>
 
-        <a class="btn btn-outline-warning text-dark btn-sm odys-touch-target px-3 fw-semibold"
-           asp-controller="Schedule"
-           asp-action="PendingAttendance"
-           asp-route-date="@Model.WeekStartDate.ToString("yyyy-MM-dd")">
-            Bu Haftanın Bekleyen İşlemleri
-        </a>
+        <div class="d-flex flex-wrap gap-2">
+            @if (Model.AttendanceStatus != LessonAttendanceStatus.Attended)
+            {
+                <button type="button"
+                        class="btn btn-success btn-sm odys-touch-target px-3 fw-semibold"
+                        data-odys-attendance-modal
+                        data-lesson-id="@Model.LessonId"
+                        data-student-name="@Model.StudentFullName"
+                        data-subject-name="@Model.SubjectName"
+                        data-lesson-info="@Model.LessonDate.ToString("dd.MM.yyyy") (@Model.DayNameTr) • @Model.TimeRangeText"
+                        data-session-fee="@Model.SessionFeeSnapshot.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("tr-TR"))">
+                    ✓ Geldi (Ödeme Sor)
+                </button>
+            }
+            <a class="btn btn-outline-warning text-dark btn-sm odys-touch-target px-3 fw-semibold"
+               asp-controller="Schedule"
+               asp-action="PendingAttendance"
+               asp-route-date="@Model.WeekStartDate.ToString("yyyy-MM-dd")">
+                Bu Haftanın Bekleyen İşlemleri
+            </a>
+        </div>
     </div>
 
     <form asp-controller="Schedule"
@@ -323,13 +338,14 @@
 
             <div class="col-12 col-md-3">
                 <label for="PaymentAmountInput" class="form-label small fw-semibold">Tahsilat Tutarı (₺)</label>
-                <input type="number"
+                <input type="text"
+                       inputmode="decimal"
                        id="PaymentAmountInput"
                        name="Amount"
-                       step="0.01"
-                       min="0.01"
-                       max="@Model.RemainingBalance.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
-                       value="@Model.RemainingBalance.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
+                       value="@Model.RemainingBalance.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("tr-TR"))"
+                       placeholder="Örn: 1.400,00 veya 600"
+                       autocomplete="off"
+                       required
                        class="form-control odys-touch-target fw-semibold" />
             </div>
 

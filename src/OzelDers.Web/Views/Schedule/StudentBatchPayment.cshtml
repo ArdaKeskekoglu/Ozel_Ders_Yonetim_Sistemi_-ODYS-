@@ -89,14 +89,16 @@ else
             <div class="row g-3 align-items-end mb-4 p-3 rounded-3 bg-light border">
                 <div class="col-12 col-md-3">
                     <label for="BatchPaymentAmount" class="form-label small fw-semibold">Alınan Toplam Tahsilat Tutarı (₺)</label>
-                    <input type="number"
+                    <input type="text"
+                           inputmode="decimal"
                            id="BatchPaymentAmount"
                            name="PaymentAmount"
-                           step="0.01"
-                           min="0.01"
-                           max="@Model.TotalRemainingBalance.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
-                           value="@Model.PaymentAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
+                           value="@Model.PaymentAmount.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("tr-TR"))"
+                           placeholder="Örn: 1.400,00 veya 1400,50"
+                           autocomplete="off"
+                           required
                            class="form-control odys-touch-target fw-bold" />
+                    <span asp-validation-for="PaymentAmount" class="text-danger small"></span>
                 </div>
 
                 <div class="col-12 col-md-3">
@@ -191,12 +193,11 @@ else
                                 <td class="text-success">@item.PaidAmount.ToString("N2") ₺</td>
                                 <td class="fw-bold text-danger">@item.RemainingBalance.ToString("N2") ₺</td>
                                 <td>
-                                    <input type="number"
+                                    <input type="text"
+                                           inputmode="decimal"
                                            name="Allocations[@i].AllocatedAmount"
-                                           step="0.01"
-                                           min="0"
-                                           max="@item.RemainingBalance.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
-                                           value="@allocValue.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
+                                           value="@allocValue.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("tr-TR"))"
+                                           autocomplete="off"
                                            class="form-control form-control-sm odys-touch-target" />
                                 </td>
                             </tr>
