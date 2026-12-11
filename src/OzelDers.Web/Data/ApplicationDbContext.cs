@@ -39,6 +39,10 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<AvailabilityException> AvailabilityExceptions => Set<AvailabilityException>();
 
+    public DbSet<ScheduleDraft> ScheduleDrafts => Set<ScheduleDraft>();
+
+    public DbSet<ScheduleDraftLesson> ScheduleDraftLessons => Set<ScheduleDraftLesson>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

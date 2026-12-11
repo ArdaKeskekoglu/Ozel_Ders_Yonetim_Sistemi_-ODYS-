@@ -57,6 +57,13 @@
                 </button>
             </form>
 
+            <a class="btn btn-outline-primary odys-touch-target px-3 fw-semibold"
+               asp-controller="AutoSchedule"
+               asp-action="Index"
+               asp-route-date="@Model.WeekStartDate.ToString("yyyy-MM-dd")">
+                Otomatik Program
+            </a>
+
             <a class="btn btn-outline-secondary odys-touch-target px-3 fw-semibold"
                asp-controller="Availability"
                asp-action="Index">

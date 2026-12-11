@@ -1,0 +1,223 @@
+@model AutoScheduleIndexPageViewModel
+@{
+    ViewData["Title"] = $"Otomatik Program Oluştur ({Model.Setup.WeekStartDate:dd.MM.yyyy} – {Model.Setup.WeekEndDate:dd.MM.yyyy})";
+    var prevWeek = Model.Setup.WeekStartDate.AddDays(-7);
+    var nextWeek = Model.Setup.WeekStartDate.AddDays(7);
+}
+
+<!-- Üst Başlık ve Hafta Seçimi (FR-083..FR-085, Faz 37) -->
+<section class="odys-card p-4 mb-4">
+    <div class="d-flex flex-column flex-xl-row justify-content-between align-items-start align-items-xl-center gap-3">
+        <div>
+            <span class="odys-status-pill odys-status-active mb-2">Tek Haftalık Otomatik Program</span>
+            <h1 class="h4 fw-bold mb-1">
+                @Model.Setup.WeekStartDate.ToString("dd.MM.yyyy") – @Model.Setup.WeekEndDate.ToString("dd.MM.yyyy")
+            </h1>
+            <p class="small text-muted mb-0">
+                Yalnızca seçilen hafta için taslak önerisi üretilir; onaylamadan canlı ders programınız kesinlikle değişmez.
+            </p>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="btn-group" role="group" aria-label="Hafta değiştir">
+                <a class="btn btn-outline-secondary btn-sm odys-touch-target px-3"
+                   asp-controller="AutoSchedule"
+                   asp-action="Index"
+                   asp-route-date="@prevWeek.ToString("yyyy-MM-dd")">
+                    ← Önceki Hafta
+                </a>
+                <a class="btn btn-outline-secondary btn-sm odys-touch-target px-3"
+                   asp-controller="AutoSchedule"
+                   asp-action="Index"
+                   asp-route-date="@nextWeek.ToString("yyyy-MM-dd")">
+                    Sonraki Hafta →
+                </a>
+            </div>
+            <a class="btn btn-outline-secondary btn-sm odys-touch-target px-3 fw-semibold"
+               asp-controller="Availability"
+               asp-action="Index">
+                Çalışma Saatlerim
+            </a>
+            <a class="btn btn-outline-secondary btn-sm odys-touch-target px-3 fw-semibold"
+               asp-controller="Schedule"
+               asp-action="Index"
+               asp-route-date="@Model.Setup.WeekStartDate.ToString("yyyy-MM-dd")">
+                Canlı Takvim
+            </a>
+        </div>
+    </div>
+
+    @if (!Model.Setup.HasTeacherAvailability)
+    {
+        <div class="alert alert-warning mt-3 mb-0 py-2 px-3 small">
+            Bu hafta için tanımlı öğretmen çalışma saatiniz bulunmuyor. Taslak üretmeden önce
+            <a asp-controller="Availability" asp-action="Index" class="fw-semibold">Çalışma Saatlerim</a> ekranından en az bir aralık ekleyiniz.
+        </div>
+    }
+</section>
+
+<form asp-controller="AutoSchedule" asp-action="GenerateDraft" method="post">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="WeekStartDate" value="@Model.Setup.WeekStartDate.ToString("yyyy-MM-dd")" />
+
+    <div class="row g-4">
+        <!-- Sol: Öğrenci–Ders Türü Hedefleri (FR-086, FR-087) -->
+        <div class="col-12 col-xl-7">
+            <section class="odys-card p-4 h-100">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <h2 class="h5 fw-bold mb-1">Programa Dahil Edilecek Ders Hedefleri</h2>
+                        <p class="small text-muted mb-0">
+                            Her ders türü ayrı oturumlar hâlinde planlanır (örn. 2 × 60 dk).
+                        </p>
+                    </div>
+                    <span class="badge bg-light text-dark border">
+                        Mola: @Model.Setup.MinimumBreakMinutes dk · Maks: @Model.Setup.MaxDailyTeachingMinutes dk/gün
+                    </span>
+                </div>
+
+                @if (Model.Setup.Demands.Count == 0)
+                {
+                    <div class="text-center text-muted small py-4">
+                        Aktif öğrenci–ders türü hedefi bulunamadı.
+                    </div>
+                }
+                else
+                {
+                    <div class="d-flex flex-column gap-2">
+                        @foreach (var demand in Model.Setup.Demands)
+                        {
+                            <label class="p-3 rounded-3 border d-flex justify-content-between align-items-center gap-2 bg-white" style="cursor: pointer;">
+                                <div class="d-flex align-items-center gap-3">
+                                    <input type="checkbox"
+                                           class="form-check-input mt-0"
+                                           name="SelectedStudentSubjectIds"
+                                           value="@demand.StudentSubjectId"
+                                           @(demand.HasStudentAvailability ? "checked" : "") />
+                                    <div>
+                                        <div class="fw-semibold">@demand.StudentFullName — @demand.SubjectName</div>
+                                        <div class="small text-muted">
+                                            Haftada <strong>@demand.WeeklyTargetCount oturum</strong> × @demand.DefaultDurationMinutes dk
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="text-end">
+                                    @if (demand.HasStudentAvailability)
+                                    {
+                                        <span class="badge bg-success-subtle text-success-emphasis rounded-pill">Müsaitlik Hazır</span>
+                                    }
+                                    else
+                                    {
+                                        <a class="badge bg-warning-subtle text-warning-emphasis rounded-pill text-decoration-none"
+                                           asp-controller="Availability"
+                                           asp-action="Student"
+                                           asp-route-studentId="@demand.StudentId">
+                                            Müsaitlik Eksik →
+                                        </a>
+                                    }
+                                </div>
+                            </label>
+                        }
+                    </div>
+                }
+            </section>
+        </div>
+
+        <!-- Sağ: Mevcut Dersler (Sabit / Değiştirilebilir) + Taslak Oluştur -->
+        <div class="col-12 col-xl-5">
+            <section class="odys-card p-4 mb-4">
+                <h2 class="h5 fw-bold mb-1">Bu Haftaki Mevcut Dersler</h2>
+                <p class="small text-muted mb-3">
+                    Varsayılan olarak tüm mevcut dersler <strong>Sabit</strong> korunur. Algoritmanın yeniden yerleştirebileceği dersleri işaretleyin.
+                </p>
+
+                @if (Model.Setup.ExistingLessons.Count == 0)
+                {
+                    <div class="text-muted small py-2">Bu haftada mevcut ders bulunmuyor.</div>
+                }
+                else
+                {
+                    <div class="d-flex flex-column gap-2 mb-3">
+                        @foreach (var lesson in Model.Setup.ExistingLessons)
+                        {
+                            <div class="p-3 rounded-3 border @(lesson.IsLockedByFinanceOrAttendance ? "bg-light" : "bg-white")">
+                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                    <div>
+                                        <div class="fw-semibold small">@lesson.StudentFullName — @lesson.SubjectName</div>
+                                        <div class="small text-muted">
+                                            @lesson.Date.ToString("dd.MM.yyyy") · @lesson.StartLocalTime.ToString("HH:mm")–@lesson.EndLocalTime.ToString("HH:mm")
+                                        </div>
+                                    </div>
+                                    @if (lesson.IsLockedByFinanceOrAttendance)
+                                    {
+                                        <span class="badge bg-secondary-subtle text-secondary-emphasis rounded-pill" title="@lesson.LockReason">
+                                            Kilitli (Sabit)
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <div class="form-check form-switch m-0">
+                                            <input class="form-check-input"
+                                                   type="checkbox"
+                                                   name="MovableLessonIds"
+                                                   value="@lesson.LessonId"
+                                                   id="movable_@lesson.LessonId" />
+                                            <label class="form-check-label small" for="movable_@lesson.LessonId">Değiştirilebilir</label>
+                                        </div>
+                                    }
+                                </div>
+                                @if (lesson.IsLockedByFinanceOrAttendance && !string.IsNullOrWhiteSpace(lesson.LockReason))
+                                {
+                                    <div class="small text-muted mt-1">@lesson.LockReason</div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+
+                <div class="mb-3 pt-2 border-top">
+                    <label for="slotStepSelect" class="form-label small fw-semibold mb-1">Zaman Dilimi Adımı</label>
+                    <select id="slotStepSelect" name="SlotStepMinutes" class="form-select form-select-sm odys-touch-target">
+                        <option value="30" selected>30 dakika (Önerilen)</option>
+                        <option value="15">15 dakika (Daha sıkı yerleşim)</option>
+                        <option value="60">60 dakika (Tam saat başları)</option>
+                    </select>
+                </div>
+
+                <div class="d-grid">
+                    <button type="submit" class="btn btn-primary odys-touch-target fw-semibold">
+                        Program Taslağı Oluştur (Önizleme)
+                    </button>
+                </div>
+            </section>
+
+            <!-- Bu Haftaya Ait Önceki Taslaklar -->
+            @if (Model.RecentDrafts.Count > 0)
+            {
+                <section class="odys-card p-4">
+                    <h2 class="h6 fw-bold mb-2">Bu Haftanın Son Taslakları</h2>
+                    <div class="d-flex flex-column gap-2">
+                        @foreach (var draft in Model.RecentDrafts)
+                        {
+                            <a class="p-2 px-3 rounded-3 border text-decoration-none text-dark d-flex justify-content-between align-items-center bg-white"
+                               asp-controller="AutoSchedule"
+                               asp-action="Preview"
+                               asp-route-id="@draft.DraftId">
+                                <div>
+                                    <div class="small fw-semibold">
+                                        Taslak #@draft.DraftId (v@draft.Version)
+                                        <span class="badge @draft.StatusBadgeCssClass rounded-pill ms-1">@draft.StatusText</span>
+                                    </div>
+                                    <div class="small text-muted">
+                                        @draft.TotalLessonsCount ders (@draft.NewLessonsCount yeni, @draft.MovedLessonsCount taşınan)
+                                    </div>
+                                </div>
+                                <span class="small text-primary fw-semibold">Önizle →</span>
+                            </a>
+                        }
+                    </div>
+                </section>
+            }
+        </div>
+    </div>
+</form>

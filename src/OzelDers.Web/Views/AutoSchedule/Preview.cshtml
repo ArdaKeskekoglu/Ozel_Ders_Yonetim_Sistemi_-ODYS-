@@ -1,0 +1,149 @@
+@model ScheduleDraftPreviewViewModel
+@{
+    ViewData["Title"] = $"Program Taslağı #{Model.DraftId} Önizlemesi";
+}
+
+<!-- Üst Başlık ve Taslak Özeti (FR-096, FR-097, FR-100, Faz 37) -->
+<section class="odys-card p-4 mb-4">
+    <div class="d-flex flex-column flex-xl-row justify-content-between align-items-start align-items-xl-center gap-3">
+        <div>
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <span class="odys-status-pill odys-status-active">Taslak Önizlemesi</span>
+                <span class="badge bg-primary-subtle text-primary-emphasis rounded-pill px-3 py-1">
+                    Taslak #@Model.DraftId · Sürüm v@Model.Version
+                </span>
+                @if (Model.Status == ScheduleDraftStatus.Discarded)
+                {
+                    <span class="badge bg-secondary-subtle text-secondary-emphasis rounded-pill px-3 py-1">Reddedildi</span>
+                }
+                else if (Model.Status == ScheduleDraftStatus.Approved)
+                {
+                    <span class="badge bg-success-subtle text-success-emphasis rounded-pill px-3 py-1">Onaylandı</span>
+                }
+            </div>
+            <h1 class="h4 fw-bold mb-1">
+                @Model.WeekStartDate.ToString("dd.MM.yyyy") – @Model.WeekEndDate.ToString("dd.MM.yyyy") Haftası
+            </h1>
+            <p class="small text-muted mb-0">
+                Bu ekran yalnızca taslak önizlemesidir; canlı ders programınız henüz değiştirilmedi.
+            </p>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <a class="btn btn-outline-secondary btn-sm odys-touch-target px-3 fw-semibold"
+               asp-controller="AutoSchedule"
+               asp-action="Index"
+               asp-route-date="@Model.WeekStartDate.ToString("yyyy-MM-dd")">
+                ← Yeni Taslak Kurulumu
+            </a>
+            <a class="btn btn-outline-secondary btn-sm odys-touch-target px-3 fw-semibold"
+               asp-controller="Schedule"
+               asp-action="Index"
+               asp-route-date="@Model.WeekStartDate.ToString("yyyy-MM-dd")">
+                Canlı Takvim
+            </a>
+            @if (Model.CanModify)
+            {
+                <form asp-controller="AutoSchedule" asp-action="Discard" method="post" class="m-0">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="draftId" value="@Model.DraftId" />
+                    <button type="submit" class="btn btn-outline-danger btn-sm odys-touch-target px-3 fw-semibold">
+                        Taslağı Reddet
+                    </button>
+                </form>
+            }
+        </div>
+    </div>
+</section>
+
+<!-- Özet Kartları -->
+<section class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <div class="odys-card p-3 h-100">
+            <div class="small text-muted mb-1">Yeni Önerilen Ders</div>
+            <div class="h4 fw-bold text-success mb-0">@Model.NewCount</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="odys-card p-3 h-100">
+            <div class="small text-muted mb-1">Taşınan Ders</div>
+            <div class="h4 fw-bold text-warning-emphasis mb-0">@Model.MovedCount</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="odys-card p-3 h-100">
+            <div class="small text-muted mb-1">Sabit Korunan</div>
+            <div class="h4 fw-bold mb-0">@Model.FixedCount</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="odys-card p-3 h-100">
+            <div class="small text-muted mb-1">Gün İçi Fazla Boşluk</div>
+            <div class="h4 fw-bold text-primary mb-0">@Model.TotalIdleGapMinutes dk</div>
+        </div>
+    </div>
+</section>
+
+<!-- Yerleştirilemeyen Dersler (FR-100) -->
+@if (Model.UnscheduledItems.Count > 0)
+{
+    <section class="odys-card p-4 mb-4 border-warning">
+        <h2 class="h6 fw-bold text-warning-emphasis mb-2">
+            Yerleştirilemeyen Dersler (@Model.UnscheduledItems.Count)
+        </h2>
+        <div class="d-flex flex-column gap-2">
+            @foreach (var item in Model.UnscheduledItems)
+            {
+                <div class="p-3 rounded-3 bg-warning-subtle border border-warning-subtle small">
+                    <div class="fw-semibold">@item.StudentFullName — @item.SubjectName (@item.DurationMinutes dk)</div>
+                    <div class="text-dark mt-1">@item.Reason</div>
+                </div>
+            }
+        </div>
+    </section>
+}
+
+<!-- 7 Günlük Haftalık Taslak Çizelgesi (FR-097) -->
+<section class="row g-3">
+    @foreach (var day in Model.Days)
+    {
+        <div class="col-12 col-md-6 col-xl-4">
+            <div class="odys-card p-3 h-100">
+                <div class="d-flex justify-content-between align-items-center pb-2 mb-2 border-bottom">
+                    <div>
+                        <div class="fw-bold">@day.DayName</div>
+                        <div class="small text-muted">@day.Date.ToString("dd.MM.yyyy")</div>
+                    </div>
+                    <span class="badge bg-light text-dark border">@day.Lessons.Count ders</span>
+                </div>
+
+                @if (day.Lessons.Count == 0)
+                {
+                    <div class="text-muted small py-3 text-center">Planlanan ders yok</div>
+                }
+                else
+                {
+                    <div class="d-flex flex-column gap-2">
+                        @foreach (var lesson in day.Lessons)
+                        {
+                            <div class="p-3 rounded-3 border bg-white">
+                                <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                                    <span class="fw-bold small text-primary">@lesson.TimeRangeText</span>
+                                    <span class="badge @lesson.ActionBadgeCssClass rounded-pill">@lesson.ActionBadgeText</span>
+                                </div>
+                                <div class="fw-semibold small">@lesson.StudentFullName</div>
+                                <div class="small text-muted">@lesson.SubjectName</div>
+                                @if (lesson.TimeChanged && !string.IsNullOrWhiteSpace(lesson.OriginalTimeText))
+                                {
+                                    <div class="small text-warning-emphasis mt-1 pt-1 border-top">
+                                        Önceki: <span class="text-decoration-line-through">@lesson.OriginalTimeText</span>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</section>

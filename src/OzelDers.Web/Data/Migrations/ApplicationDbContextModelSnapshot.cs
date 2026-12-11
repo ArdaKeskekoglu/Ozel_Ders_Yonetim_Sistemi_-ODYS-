@@ -577,6 +577,131 @@ namespace OzelDers.Web.Data.Migrations
                     b.ToTable("PaymentAllocations", (string)null);
                 });
 
+            modelBuilder.Entity("OzelDers.Web.Domain.Entities.ScheduleDraft", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("ApprovedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("InputFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("MovableLessonIdsCsv")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("SelectedStudentSubjectIdsCsv")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<int>("SlotStepMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SoftScore")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TeacherId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("TotalIdleGapMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UnscheduledSummaryJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("VariantIndex")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("WeekStartDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TeacherId", "WeekStartDate", "Status")
+                        .HasDatabaseName("IX_ScheduleDrafts_Teacher_Week_Status");
+
+                    b.ToTable("ScheduleDrafts", (string)null);
+                });
+
+            modelBuilder.Entity("OzelDers.Web.Domain.Entities.ScheduleDraftLesson", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Action")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DraftId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("EndUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ExistingLessonId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("OriginalEndUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("OriginalStartUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("StartUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("StudentSubjectId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ValidationStatus")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExistingLessonId");
+
+                    b.HasIndex("StudentSubjectId");
+
+                    b.HasIndex("DraftId", "StartUtc")
+                        .HasDatabaseName("IX_ScheduleDraftLessons_Draft_StartUtc");
+
+                    b.ToTable("ScheduleDraftLessons", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ScheduleDraftLessons_TimeRange", "[EndUtc] > [StartUtc]");
+                        });
+                });
+
             modelBuilder.Entity("OzelDers.Web.Domain.Entities.Student", b =>
                 {
                     b.Property<int>("Id")
@@ -987,6 +1112,43 @@ namespace OzelDers.Web.Data.Migrations
                     b.Navigation("Payment");
                 });
 
+            modelBuilder.Entity("OzelDers.Web.Domain.Entities.ScheduleDraft", b =>
+                {
+                    b.HasOne("OzelDers.Web.Domain.Entities.ApplicationUser", "Teacher")
+                        .WithMany()
+                        .HasForeignKey("TeacherId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Teacher");
+                });
+
+            modelBuilder.Entity("OzelDers.Web.Domain.Entities.ScheduleDraftLesson", b =>
+                {
+                    b.HasOne("OzelDers.Web.Domain.Entities.ScheduleDraft", "Draft")
+                        .WithMany("Lessons")
+                        .HasForeignKey("DraftId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OzelDers.Web.Domain.Entities.Lesson", "ExistingLesson")
+                        .WithMany()
+                        .HasForeignKey("ExistingLessonId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("OzelDers.Web.Domain.Entities.StudentSubject", "StudentSubject")
+                        .WithMany()
+                        .HasForeignKey("StudentSubjectId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Draft");
+
+                    b.Navigation("ExistingLesson");
+
+                    b.Navigation("StudentSubject");
+                });
+
             modelBuilder.Entity("OzelDers.Web.Domain.Entities.Student", b =>
                 {
                     b.HasOne("OzelDers.Web.Domain.Entities.ApplicationUser", "Teacher")
@@ -1074,6 +1236,11 @@ namespace OzelDers.Web.Data.Migrations
             modelBuilder.Entity("OzelDers.Web.Domain.Entities.Payment", b =>
                 {
                     b.Navigation("Allocations");
+                });
+
+            modelBuilder.Entity("OzelDers.Web.Domain.Entities.ScheduleDraft", b =>
+                {
+                    b.Navigation("Lessons");
                 });
 
             modelBuilder.Entity("OzelDers.Web.Domain.Entities.Student", b =>
