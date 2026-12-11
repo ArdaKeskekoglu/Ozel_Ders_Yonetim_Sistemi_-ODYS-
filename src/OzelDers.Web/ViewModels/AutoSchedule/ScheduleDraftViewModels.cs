@@ -188,3 +188,18 @@ public class ScheduleDraftPreviewViewModel
 
     public bool CanModify => Status == ScheduleDraftStatus.Draft || Status == ScheduleDraftStatus.Validated;
 }
+
+public class UpdateDraftLessonTimeInputViewModel
+{
+    [Required]
+    public int DraftId { get; set; }
+
+    [Required]
+    public int DraftLessonId { get; set; }
+
+    [Required(ErrorMessage = "Lütfen tarih seçiniz.")]
+    public DateOnly NewDate { get; set; }
+
+    [Required(ErrorMessage = "Başlangıç saati zorunludur.")]
+    public TimeOnly NewStartLocalTime { get; set; }
+}

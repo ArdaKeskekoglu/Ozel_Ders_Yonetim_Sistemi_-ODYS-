@@ -96,4 +96,72 @@ public class AutoScheduleController : Controller
         TempData["SuccessMessage"] = result.InfoMessage;
         return RedirectToAction(nameof(Index));
     }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdateDraftLesson(
+        UpdateDraftLessonTimeInputViewModel input,
+        CancellationToken cancellationToken = default)
+    {
+        if (!ModelState.IsValid)
+        {
+            TempData["ErrorMessage"] = "Lütfen geçerli bir tarih ve saat giriniz.";
+            return RedirectToAction(nameof(Preview), new { id = input.DraftId });
+        }
+
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var result = await _draftService.UpdateDraftLessonTimeAsync(teacherId, input, cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            TempData["ErrorMessage"] = string.Join(" ", result.Errors);
+        }
+        else
+        {
+            TempData["SuccessMessage"] = result.InfoMessage;
+        }
+
+        return RedirectToAction(nameof(Preview), new { id = input.DraftId });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RemoveDraftLesson(
+        int draftId,
+        int draftLessonId,
+        CancellationToken cancellationToken = default)
+    {
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var result = await _draftService.RemoveDraftLessonAsync(teacherId, draftId, draftLessonId, cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            TempData["ErrorMessage"] = result.Errors.FirstOrDefault() ?? "Taslak dersi çıkarılamadı.";
+        }
+        else
+        {
+            TempData["SuccessMessage"] = result.InfoMessage;
+        }
+
+        return RedirectToAction(nameof(Preview), new { id = draftId });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> GenerateAlternative(
+        int draftId,
+        CancellationToken cancellationToken = default)
+    {
+        var teacherId = _currentTeacherService.GetRequiredTeacherId();
+        var result = await _draftService.GenerateAlternativeDraftAsync(teacherId, draftId, cancellationToken);
+
+        if (!result.Succeeded || !result.DraftId.HasValue)
+        {
+            TempData["ErrorMessage"] = result.Errors.FirstOrDefault() ?? "Alternatif program önerisi oluşturulamadı.";
+            return RedirectToAction(nameof(Preview), new { id = draftId });
+        }
+
+        TempData["SuccessMessage"] = result.InfoMessage;
+        return RedirectToAction(nameof(Preview), new { id = result.DraftId.Value });
+    }
 }

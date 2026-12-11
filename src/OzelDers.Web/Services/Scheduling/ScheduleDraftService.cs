@@ -16,15 +16,18 @@ public class ScheduleDraftService : IScheduleDraftService
 {
     private readonly ApplicationDbContext _dbContext;
     private readonly IAutoScheduleOrchestrator _orchestrator;
+    private readonly IScheduleRuleValidator _ruleValidator;
     private readonly TimeZoneInfo _timeZone;
 
     public ScheduleDraftService(
         ApplicationDbContext dbContext,
         IAutoScheduleOrchestrator orchestrator,
+        IScheduleRuleValidator ruleValidator,
         TimeZoneInfo? timeZone = null)
     {
         _dbContext = dbContext;
         _orchestrator = orchestrator;
+        _ruleValidator = ruleValidator;
         _timeZone = timeZone ?? ResolveTurkeyTimeZone();
     }
 
@@ -320,6 +323,315 @@ public class ScheduleDraftService : IScheduleDraftService
             draft.Id,
             $"Program taslağı (#{draft.Id}) reddedildi. Canlı ders programınız etkilenmedi.",
             Array.Empty<string>());
+    }
+
+    public async Task<ScheduleDraftOperationResult> UpdateDraftLessonTimeAsync(
+        string teacherId,
+        UpdateDraftLessonTimeInputViewModel input,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        if (string.IsNullOrWhiteSpace(teacherId))
+        {
+            return Fail("Öğretmen kimliği doğrulanamadı.");
+        }
+
+        var draft = await _dbContext.ScheduleDrafts
+            .Include(d => d.Lessons)
+            .ThenInclude(dl => dl.StudentSubject)
+            .FirstOrDefaultAsync(d => d.Id == input.DraftId && d.TeacherId == teacherId, cancellationToken);
+
+        if (draft is null)
+        {
+            return Fail("Düzenlenmek istenen taslak bulunamadı veya hesabınıza ait değil.");
+        }
+
+        if (draft.Status != ScheduleDraftStatus.Draft && draft.Status != ScheduleDraftStatus.Validated)
+        {
+            return Fail("Yalnızca aktif (onaylanmamış ve reddedilmemiş) taslaklar düzenlenebilir.");
+        }
+
+        var targetLesson = draft.Lessons.FirstOrDefault(l => l.Id == input.DraftLessonId);
+        if (targetLesson is null)
+        {
+            return Fail("Düzenlenmek istenen taslak dersi bulunamadı.");
+        }
+
+        if (targetLesson.Action == ScheduleDraftLessonAction.KeepFixed)
+        {
+            return Fail("Sabit (kilitli) bir dersin saati taslak üzerinde değiştirilemez (FR-093).");
+        }
+
+        var durationMinutes = (int)Math.Round((targetLesson.EndUtc - targetLesson.StartUtc).TotalMinutes);
+        if (durationMinutes < 15)
+        {
+            return Fail("Geçersiz ders süresi.");
+        }
+
+        var newEndSpan = input.NewStartLocalTime.ToTimeSpan() + TimeSpan.FromMinutes(durationMinutes);
+        if (newEndSpan >= TimeSpan.FromHours(24))
+        {
+            return Fail("Ders bitiş saati gün sınırını (24:00) aşamaz.");
+        }
+
+        var newEndLocal = TimeOnly.FromTimeSpan(newEndSpan);
+
+        // Güncel bağlamı (öğretmen/öğrenci müsaitlikleri, mola, günlük maks, sabit dersler) yükle ve tüm planı doğrula
+        var selectedIds = ParseCsvIds(draft.SelectedStudentSubjectIdsCsv);
+        var movableIds = ParseCsvIds(draft.MovableLessonIdsCsv);
+
+        var freshProposal = await _orchestrator.GenerateProposalAsync(
+            teacherId,
+            new AutoScheduleGenerateRequest(
+                WeekStartDate: draft.WeekStartDate,
+                SelectedStudentSubjectIds: selectedIds,
+                MovableLessonIds: movableIds,
+                SlotStepMinutes: draft.SlotStepMinutes,
+                VariantIndex: draft.VariantIndex),
+            cancellationToken);
+
+        var candidatePlan = draft.Lessons.Select(dl =>
+        {
+            DateOnly slotDate;
+            TimeOnly slotStart;
+            TimeOnly slotEnd;
+
+            if (dl.Id == targetLesson.Id)
+            {
+                slotDate = input.NewDate;
+                slotStart = input.NewStartLocalTime;
+                slotEnd = newEndLocal;
+            }
+            else
+            {
+                var local = ConvertUtcRangeToLocal(dl.StartUtc, dl.EndUtc);
+                slotDate = local.Date;
+                slotStart = local.Start;
+                slotEnd = local.End;
+            }
+
+            return new ProposedLessonSlot(
+                StudentSubjectId: dl.StudentSubjectId,
+                StudentId: dl.StudentSubject?.StudentId ?? 0,
+                SubjectId: dl.StudentSubject?.SubjectId ?? 0,
+                Date: slotDate,
+                StartLocalTime: slotStart,
+                EndLocalTime: slotEnd,
+                ExistingLessonId: dl.ExistingLessonId,
+                IsFixed: dl.Action == ScheduleDraftLessonAction.KeepFixed);
+        }).ToList();
+
+        var validation = _ruleValidator.ValidatePlan(freshProposal.Context, candidatePlan);
+        if (!validation.IsValid)
+        {
+            return new ScheduleDraftOperationResult(
+                false,
+                draft.Id,
+                null,
+                validation.Violations.Select(v => v.Message).Distinct().ToList());
+        }
+
+        targetLesson.StartUtc = ConvertLocalToUtc(input.NewDate, input.NewStartLocalTime);
+        targetLesson.EndUtc = ConvertLocalToUtc(input.NewDate, newEndLocal);
+        targetLesson.ValidationStatus = "Valid";
+
+        var newScore = _ruleValidator.ComputeSoftScore(freshProposal.Context, candidatePlan);
+        draft.Version += 1;
+        draft.Status = ScheduleDraftStatus.Validated;
+        draft.SoftScore = newScore.TotalScore;
+        draft.TotalIdleGapMinutes = newScore.TotalIdleGapMinutes;
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        return new ScheduleDraftOperationResult(
+            true,
+            draft.Id,
+            $"Taslak dersi {input.NewDate:dd.MM.yyyy} {input.NewStartLocalTime:HH\\:mm}–{newEndLocal:HH\\:mm} olarak güncellendi (Sürüm v{draft.Version}). Canlı takviminiz henüz değişmedi.",
+            Array.Empty<string>());
+    }
+
+    public async Task<ScheduleDraftOperationResult> RemoveDraftLessonAsync(
+        string teacherId,
+        int draftId,
+        int draftLessonId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(teacherId))
+        {
+            return Fail("Öğretmen kimliği doğrulanamadı.");
+        }
+
+        var draft = await _dbContext.ScheduleDrafts
+            .Include(d => d.Lessons)
+            .FirstOrDefaultAsync(d => d.Id == draftId && d.TeacherId == teacherId, cancellationToken);
+
+        if (draft is null)
+        {
+            return Fail("Taslak bulunamadı veya hesabınıza ait değil.");
+        }
+
+        if (draft.Status != ScheduleDraftStatus.Draft && draft.Status != ScheduleDraftStatus.Validated)
+        {
+            return Fail("Yalnızca aktif taslaklar üzerinde düzenleme yapılabilir.");
+        }
+
+        var targetLesson = draft.Lessons.FirstOrDefault(l => l.Id == draftLessonId);
+        if (targetLesson is null)
+        {
+            return Fail("Çıkarılmak istenen taslak dersi bulunamadı.");
+        }
+
+        if (targetLesson.Action != ScheduleDraftLessonAction.New)
+        {
+            return Fail("Yalnızca yeni önerilen dersler taslaktan çıkarılabilir; mevcut canlı dersler buradan silinemez.");
+        }
+
+        _dbContext.ScheduleDraftLessons.Remove(targetLesson);
+        draft.Version += 1;
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        return new ScheduleDraftOperationResult(
+            true,
+            draft.Id,
+            $"Yeni önerilen ders taslaktan çıkarıldı (Sürüm v{draft.Version}).",
+            Array.Empty<string>());
+    }
+
+    public async Task<ScheduleDraftOperationResult> GenerateAlternativeDraftAsync(
+        string teacherId,
+        int sourceDraftId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(teacherId))
+        {
+            return Fail("Öğretmen kimliği doğrulanamadı.");
+        }
+
+        var source = await _dbContext.ScheduleDrafts
+            .AsNoTracking()
+            .FirstOrDefaultAsync(d => d.Id == sourceDraftId && d.TeacherId == teacherId, cancellationToken);
+
+        if (source is null)
+        {
+            return Fail("Alternatif üretilecek kaynak taslak bulunamadı veya hesabınıza ait değil.");
+        }
+
+        var selectedIds = ParseCsvIds(source.SelectedStudentSubjectIdsCsv);
+        var movableIds = ParseCsvIds(source.MovableLessonIdsCsv);
+
+        var maxVariantInWeek = await _dbContext.ScheduleDrafts
+            .AsNoTracking()
+            .Where(d => d.TeacherId == teacherId && d.WeekStartDate == source.WeekStartDate)
+            .Select(d => (int?)d.VariantIndex)
+            .MaxAsync(cancellationToken) ?? source.VariantIndex;
+
+        var nextVariantIndex = maxVariantInWeek + 1;
+
+        var proposal = await _orchestrator.GenerateProposalAsync(
+            teacherId,
+            new AutoScheduleGenerateRequest(
+                WeekStartDate: source.WeekStartDate,
+                SelectedStudentSubjectIds: selectedIds,
+                MovableLessonIds: movableIds,
+                SlotStepMinutes: source.SlotStepMinutes,
+                VariantIndex: nextVariantIndex),
+            cancellationToken);
+
+        var unscheduledItems = proposal.SolveResult.UnscheduledTasks
+            .Select(u => new DraftUnscheduledItemViewModel
+            {
+                StudentSubjectId = u.Task.StudentSubjectId,
+                StudentFullName = u.Task.StudentFullName,
+                SubjectName = u.Task.SubjectName,
+                DurationMinutes = u.Task.DurationMinutes,
+                Reason = u.Reason
+            })
+            .ToList();
+
+        var existingById = proposal.Context.ExistingLessons.ToDictionary(e => e.LessonId);
+
+        var altDraft = new ScheduleDraft
+        {
+            TeacherId = teacherId,
+            WeekStartDate = proposal.WeekStartDate,
+            Status = proposal.SolveResult.Validation.IsValid
+                ? ScheduleDraftStatus.Validated
+                : ScheduleDraftStatus.Draft,
+            Version = 1,
+            VariantIndex = nextVariantIndex,
+            SlotStepMinutes = source.SlotStepMinutes,
+            InputFingerprint = proposal.InputFingerprint,
+            SoftScore = proposal.SolveResult.SoftScore.TotalScore,
+            TotalIdleGapMinutes = proposal.SolveResult.SoftScore.TotalIdleGapMinutes,
+            SelectedStudentSubjectIdsCsv = source.SelectedStudentSubjectIdsCsv,
+            MovableLessonIdsCsv = source.MovableLessonIdsCsv,
+            UnscheduledSummaryJson = unscheduledItems.Count > 0
+                ? JsonSerializer.Serialize(unscheduledItems)
+                : null
+        };
+
+        foreach (var slot in proposal.SolveResult.ProposedSlots)
+        {
+            var startUtc = ConvertLocalToUtc(slot.Date, slot.StartLocalTime);
+            var endUtc = ConvertLocalToUtc(slot.Date, slot.EndLocalTime);
+
+            DateTime? origStartUtc = null;
+            DateTime? origEndUtc = null;
+            ScheduleDraftLessonAction action;
+
+            if (slot.IsFixed)
+            {
+                action = ScheduleDraftLessonAction.KeepFixed;
+                origStartUtc = startUtc;
+                origEndUtc = endUtc;
+            }
+            else if (slot.ExistingLessonId.HasValue && existingById.TryGetValue(slot.ExistingLessonId.Value, out var orig))
+            {
+                action = ScheduleDraftLessonAction.Move;
+                origStartUtc = ConvertLocalToUtc(orig.Date, orig.StartLocalTime);
+                origEndUtc = ConvertLocalToUtc(orig.Date, orig.EndLocalTime);
+            }
+            else
+            {
+                action = ScheduleDraftLessonAction.New;
+            }
+
+            altDraft.Lessons.Add(new ScheduleDraftLesson
+            {
+                Draft = altDraft,
+                ExistingLessonId = slot.ExistingLessonId,
+                StudentSubjectId = slot.StudentSubjectId,
+                StartUtc = startUtc,
+                EndUtc = endUtc,
+                OriginalStartUtc = origStartUtc,
+                OriginalEndUtc = origEndUtc,
+                Action = action,
+                ValidationStatus = "Valid"
+            });
+        }
+
+        _dbContext.ScheduleDrafts.Add(altDraft);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        return new ScheduleDraftOperationResult(
+            true,
+            altDraft.Id,
+            $"Alternatif program taslağı (#{altDraft.Id}, Varyant #{nextVariantIndex}) oluşturuldu; önceki taslak (#{source.Id}) korundu.",
+            Array.Empty<string>());
+    }
+
+    private static List<int> ParseCsvIds(string? csv)
+    {
+        if (string.IsNullOrWhiteSpace(csv))
+        {
+            return new List<int>();
+        }
+
+        return csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(s => int.TryParse(s, out var id) ? id : 0)
+            .Where(id => id > 0)
+            .Distinct()
+            .ToList();
     }
 
     private DateTime ConvertLocalToUtc(DateOnly date, TimeOnly localTime)

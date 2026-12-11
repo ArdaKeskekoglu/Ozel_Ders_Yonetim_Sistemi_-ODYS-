@@ -44,6 +44,14 @@
             </a>
             @if (Model.CanModify)
             {
+                <form asp-controller="AutoSchedule" asp-action="GenerateAlternative" method="post" class="m-0">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="draftId" value="@Model.DraftId" />
+                    <button type="submit" class="btn btn-outline-primary btn-sm odys-touch-target px-3 fw-semibold">
+                        Alternatif Öneri Üret
+                    </button>
+                </form>
+
                 <form asp-controller="AutoSchedule" asp-action="Discard" method="post" class="m-0">
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="draftId" value="@Model.DraftId" />
@@ -138,6 +146,53 @@
                                     <div class="small text-warning-emphasis mt-1 pt-1 border-top">
                                         Önceki: <span class="text-decoration-line-through">@lesson.OriginalTimeText</span>
                                     </div>
+                                }
+                                @if (Model.CanModify && lesson.Action != ScheduleDraftLessonAction.KeepFixed)
+                                {
+                                    <details class="mt-2 pt-2 border-top">
+                                        <summary class="small text-primary fw-semibold" style="cursor: pointer;">
+                                            Taslakta Saati Düzenle
+                                        </summary>
+                                        <form asp-controller="AutoSchedule" asp-action="UpdateDraftLesson" method="post" class="mt-2 d-flex flex-column gap-2">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="DraftId" value="@Model.DraftId" />
+                                            <input type="hidden" name="DraftLessonId" value="@lesson.DraftLessonId" />
+                                            <div class="row g-1">
+                                                <div class="col-7">
+                                                    <input type="date"
+                                                           name="NewDate"
+                                                           value="@lesson.Date.ToString("yyyy-MM-dd")"
+                                                           min="@Model.WeekStartDate.ToString("yyyy-MM-dd")"
+                                                           max="@Model.WeekEndDate.ToString("yyyy-MM-dd")"
+                                                           class="form-control form-control-sm"
+                                                           required />
+                                                </div>
+                                                <div class="col-5">
+                                                    <input type="time"
+                                                           name="NewStartLocalTime"
+                                                           value="@lesson.StartLocalTime.ToString("HH:mm")"
+                                                           class="form-control form-control-sm"
+                                                           required />
+                                                </div>
+                                            </div>
+                                            <div class="d-flex justify-content-between gap-2">
+                                                <button type="submit" class="btn btn-primary btn-sm py-1 px-2 small fw-semibold">
+                                                    Saati Güncelle
+                                                </button>
+                                            </div>
+                                        </form>
+                                        @if (lesson.Action == ScheduleDraftLessonAction.New)
+                                        {
+                                            <form asp-controller="AutoSchedule" asp-action="RemoveDraftLesson" method="post" class="mt-2">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="draftId" value="@Model.DraftId" />
+                                                <input type="hidden" name="draftLessonId" value="@lesson.DraftLessonId" />
+                                                <button type="submit" class="btn btn-outline-danger btn-sm py-1 px-2 small w-100">
+                                                    Taslaktan Çıkar
+                                                </button>
+                                            </form>
+                                        }
+                                    </details>
                                 }
                             </div>
                         }

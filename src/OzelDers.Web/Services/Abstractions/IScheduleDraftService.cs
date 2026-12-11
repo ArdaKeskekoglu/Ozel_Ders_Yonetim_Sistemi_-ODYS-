@@ -33,4 +33,31 @@ public interface IScheduleDraftService
         string teacherId,
         int draftId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Taslaktaki sabit olmayan (New veya Move) bir dersin tarih/saatini sunucu tarafında tüm zorunlu
+    /// kısıtlara (hafta sınırı, müsaitlik, çakışma, minimum mola, günlük maks süre) göre doğrulayarak günceller (FR-098, Faz 38).
+    /// </summary>
+    Task<ScheduleDraftOperationResult> UpdateDraftLessonTimeAsync(
+        string teacherId,
+        UpdateDraftLessonTimeInputViewModel input,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Taslaktaki yeni önerilen (Action = New) bir dersi taslaktan çıkarır; sabit veya mevcut derslere dokunmaz (FR-098, Faz 38).
+    /// </summary>
+    Task<ScheduleDraftOperationResult> RemoveDraftLessonAsync(
+        string teacherId,
+        int draftId,
+        int draftLessonId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Mevcut taslağı silmeden aynı hafta, hedef ve sabit/taşınabilir tercihleriyle bir sonraki VariantIndex
+    /// üzerinden yeni bir alternatif program taslağı üretir (FR-099, Faz 38).
+    /// </summary>
+    Task<ScheduleDraftOperationResult> GenerateAlternativeDraftAsync(
+        string teacherId,
+        int sourceDraftId,
+        CancellationToken cancellationToken = default);
 }
