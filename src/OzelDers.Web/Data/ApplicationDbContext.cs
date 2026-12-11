@@ -31,6 +31,12 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
+    public DbSet<TeacherAvailability> TeacherAvailabilities => Set<TeacherAvailability>();
+
+    public DbSet<TeacherSetting> TeacherSettings => Set<TeacherSetting>();
+
+    public DbSet<AvailabilityException> AvailabilityExceptions => Set<AvailabilityException>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

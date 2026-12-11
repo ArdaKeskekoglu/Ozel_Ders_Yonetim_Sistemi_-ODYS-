@@ -311,6 +311,57 @@ namespace OzelDers.Web.Data.Migrations
                     b.ToTable("AuditLogs", (string)null);
                 });
 
+            modelBuilder.Entity("OzelDers.Web.Domain.Entities.AvailabilityException", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<TimeOnly?>("EndLocalTime")
+                        .HasColumnType("time");
+
+                    b.Property<bool>("IsAvailable")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<TimeOnly?>("StartLocalTime")
+                        .HasColumnType("time");
+
+                    b.Property<int?>("StudentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TeacherId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StudentId");
+
+                    b.HasIndex("TeacherId", "StudentId", "Date")
+                        .HasDatabaseName("IX_AvailabilityExceptions_Teacher_Student_Date");
+
+                    b.ToTable("AvailabilityExceptions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AvailabilityExceptions_TimeRange", "([StartLocalTime] IS NULL AND [EndLocalTime] IS NULL) OR ([StartLocalTime] IS NOT NULL AND [EndLocalTime] IS NOT NULL AND [EndLocalTime] > [StartLocalTime])");
+                        });
+                });
+
             modelBuilder.Entity("OzelDers.Web.Domain.Entities.Lesson", b =>
                 {
                     b.Property<int>("Id")
@@ -684,6 +735,92 @@ namespace OzelDers.Web.Data.Migrations
                     b.ToTable("Subjects", (string)null);
                 });
 
+            modelBuilder.Entity("OzelDers.Web.Domain.Entities.TeacherAvailability", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DayOfWeek")
+                        .HasColumnType("int");
+
+                    b.Property<TimeOnly>("EndLocalTime")
+                        .HasColumnType("time");
+
+                    b.Property<TimeOnly>("StartLocalTime")
+                        .HasColumnType("time");
+
+                    b.Property<string>("TeacherId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TeacherId", "DayOfWeek", "StartLocalTime")
+                        .HasDatabaseName("IX_TeacherAvailabilities_Teacher_Day_Start");
+
+                    b.ToTable("TeacherAvailabilities", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_TeacherAvailabilities_TimeRange", "[EndLocalTime] > [StartLocalTime]");
+                        });
+                });
+
+            modelBuilder.Entity("OzelDers.Web.Domain.Entities.TeacherSetting", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DefaultDurationMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MaxDailyTeachingMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MinimumBreakMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("NotificationsEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("TeacherId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TeacherId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_TeacherSettings_TeacherId");
+
+                    b.ToTable("TeacherSettings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_TeacherSettings_DefaultDurationMinutes", "[DefaultDurationMinutes] >= 15 AND [DefaultDurationMinutes] <= 240");
+
+                            t.HasCheckConstraint("CK_TeacherSettings_MaxDailyTeachingMinutes", "[MaxDailyTeachingMinutes] >= 30 AND [MaxDailyTeachingMinutes] <= 720");
+
+                            t.HasCheckConstraint("CK_TeacherSettings_MinimumBreakMinutes", "[MinimumBreakMinutes] >= 0 AND [MinimumBreakMinutes] <= 120");
+                        });
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole", null)
@@ -733,6 +870,24 @@ namespace OzelDers.Web.Data.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("OzelDers.Web.Domain.Entities.AvailabilityException", b =>
+                {
+                    b.HasOne("OzelDers.Web.Domain.Entities.Student", "Student")
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("OzelDers.Web.Domain.Entities.ApplicationUser", "Teacher")
+                        .WithMany()
+                        .HasForeignKey("TeacherId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Student");
+
+                    b.Navigation("Teacher");
                 });
 
             modelBuilder.Entity("OzelDers.Web.Domain.Entities.Lesson", b =>
@@ -831,6 +986,28 @@ namespace OzelDers.Web.Data.Migrations
                         .WithMany()
                         .HasForeignKey("TeacherId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Teacher");
+                });
+
+            modelBuilder.Entity("OzelDers.Web.Domain.Entities.TeacherAvailability", b =>
+                {
+                    b.HasOne("OzelDers.Web.Domain.Entities.ApplicationUser", "Teacher")
+                        .WithMany()
+                        .HasForeignKey("TeacherId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Teacher");
+                });
+
+            modelBuilder.Entity("OzelDers.Web.Domain.Entities.TeacherSetting", b =>
+                {
+                    b.HasOne("OzelDers.Web.Domain.Entities.ApplicationUser", "Teacher")
+                        .WithMany()
+                        .HasForeignKey("TeacherId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.Navigation("Teacher");
