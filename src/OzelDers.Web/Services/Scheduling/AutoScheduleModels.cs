@@ -129,3 +129,32 @@ public sealed record ScheduleSoftScore(
     int TotalIdleGapMinutes,
     int ActiveTeachingDays,
     int MaxDailySpreadMinutes);
+
+/// <summary>
+/// Algoritma tarafından yerleştirilemeyen tek bir ders görevi ve anlaşılır nedeni (FR-100, Faz 35).
+/// </summary>
+public sealed record UnscheduledTaskReport(
+    LessonDemandTask Task,
+    string Reason);
+
+/// <summary>
+/// Tek haftalık çözücü ayarları (slot adımı, alternatif varyant indeksi ve güvenli arama üst sınırı).
+/// </summary>
+public sealed record WeeklyScheduleSolveOptions(
+    int SlotStepMinutes = 30,
+    int VariantIndex = 0,
+    int MaxSearchNodes = 2500);
+
+/// <summary>
+/// Tek haftalık otomatik programlama çıktısı (Faz 35).
+/// </summary>
+public sealed record WeeklyScheduleSolveResult(
+    DateOnly WeekStartDate,
+    IReadOnlyList<ProposedLessonSlot> ProposedSlots,
+    IReadOnlyList<UnscheduledTaskReport> UnscheduledTasks,
+    ScheduleSoftScore SoftScore,
+    ScheduleValidationResult Validation,
+    int ExploredSearchNodes)
+{
+    public bool IsComplete => UnscheduledTasks.Count == 0 && Validation.IsValid;
+}

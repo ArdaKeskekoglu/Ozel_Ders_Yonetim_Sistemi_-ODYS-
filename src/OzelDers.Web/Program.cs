@@ -57,6 +57,7 @@ builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<ITeacherAvailabilityService, TeacherAvailabilityService>();
 builder.Services.AddScoped<IStudentAvailabilityService, StudentAvailabilityService>();
 builder.Services.AddScoped<IScheduleRuleValidator, ScheduleRuleValidator>();
+builder.Services.AddScoped<IWeeklyScheduleSolver, WeeklyScheduleSolver>();
 
 var app = builder.Build();
 
