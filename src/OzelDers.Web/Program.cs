@@ -4,6 +4,7 @@ using OzelDers.Web.Data;
 using OzelDers.Web.Domain.Entities;
 using OzelDers.Web.Services;
 using OzelDers.Web.Services.Abstractions;
+using OzelDers.Web.Services.Scheduling;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -55,6 +56,7 @@ builder.Services.AddScoped<IScheduleService, ScheduleService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<ITeacherAvailabilityService, TeacherAvailabilityService>();
 builder.Services.AddScoped<IStudentAvailabilityService, StudentAvailabilityService>();
+builder.Services.AddScoped<IScheduleRuleValidator, ScheduleRuleValidator>();
 
 var app = builder.Build();
 
