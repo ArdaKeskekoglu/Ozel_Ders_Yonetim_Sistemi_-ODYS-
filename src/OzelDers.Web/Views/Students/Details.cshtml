@@ -40,6 +40,12 @@
                asp-route-id="@Model.Id">
                 Bilgileri Düzenle
             </a>
+            <a class="btn btn-outline-info text-dark odys-touch-target px-3 fw-semibold"
+               asp-controller="Availability"
+               asp-action="Student"
+               asp-route-studentId="@Model.Id">
+                Müsaitlik Saatleri
+            </a>
             <a class="btn btn-outline-success odys-touch-target px-3 fw-semibold"
                asp-controller="Schedule"
                asp-action="StudentBatchPayment"

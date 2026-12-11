@@ -1,0 +1,279 @@
+@model StudentAvailabilityPageViewModel
+@{
+    ViewData["Title"] = $"{Model.StudentFullName} — Öğrenci Müsaitlikleri";
+    var totalHours = Model.TotalWeeklyMinutes / 60;
+    var remainingMinutes = Model.TotalWeeklyMinutes % 60;
+    var weeklyTotalText = remainingMinutes > 0 ? $"{totalHours} sa {remainingMinutes} dk" : $"{totalHours} saat";
+}
+
+<!-- Üst Başlık (FR-053..FR-056, Faz 33) -->
+<section class="odys-card p-4 mb-4">
+    <div class="d-flex flex-column flex-lg-row justify-content-between align-items-start align-items-lg-center gap-3">
+        <div>
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <span class="odys-status-pill odys-status-active">Öğrenci Müsaitliği</span>
+                @if (Model.IsArchived)
+                {
+                    <span class="badge bg-secondary-subtle text-secondary-emphasis rounded-pill px-3 py-1">Arşivlenmiş</span>
+                }
+            </div>
+            <h1 class="h4 fw-bold mb-1">@Model.StudentFullName</h1>
+            <p class="small text-muted mb-0">
+                Öğrencinin düzenli müsait gün/saat aralıklarını ve belirli tarihlere özel geçici müsaitlik değişikliklerini yönetebilirsiniz.
+            </p>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-secondary btn-sm odys-touch-target px-3 fw-semibold"
+               asp-controller="Students"
+               asp-action="Details"
+               asp-route-id="@Model.StudentId">
+                ← Öğrenci Detayına Dön
+            </a>
+            <a class="btn btn-outline-secondary btn-sm odys-touch-target px-3 fw-semibold"
+               asp-controller="Availability"
+               asp-action="Index">
+                Öğretmen Çalışma Saatleri
+            </a>
+        </div>
+    </div>
+</section>
+
+<!-- Özet Kartlar -->
+<section class="row g-3 mb-4">
+    <div class="col-6 col-md-4">
+        <div class="odys-card p-3 h-100">
+            <div class="small text-muted mb-1">Müsait Gün Sayısı</div>
+            <div class="h4 fw-bold mb-0">@Model.AvailableDayCount / 7</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4">
+        <div class="odys-card p-3 h-100">
+            <div class="small text-muted mb-1">Haftalık Müsaitlik</div>
+            <div class="h4 fw-bold text-primary mb-0">@weeklyTotalText</div>
+        </div>
+    </div>
+    <div class="col-12 col-md-4">
+        <div class="odys-card p-3 h-100">
+            <div class="small text-muted mb-1">Geçici İstisna Kaydı</div>
+            <div class="h4 fw-bold mb-0">@Model.Exceptions.Count</div>
+        </div>
+    </div>
+</section>
+
+<div class="row g-4">
+    <!-- Sol Sütun: Düzenli Haftalık Müsaitlikler (FR-053..FR-055) -->
+    <div class="col-12 col-xl-7">
+        <section class="odys-card p-4">
+            <div class="mb-3">
+                <h2 class="h5 fw-bold mb-1">Düzenli Haftalık Müsaitlik Saatleri</h2>
+                <p class="small text-muted mb-0">
+                    Her gün için öğrencinin ders alabildiği uygun saat aralıklarını ekleyebilir veya sonradan güncelleyebilirsiniz.
+                </p>
+            </div>
+
+            <!-- Yeni Aralık Ekleme -->
+            <form asp-controller="Availability" asp-action="AddStudentSlot" method="post" class="p-3 rounded-3 bg-light border mb-4">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="StudentId" value="@Model.StudentId" />
+                <div class="row g-2 align-items-end">
+                    <div class="col-12 col-sm-4">
+                        <label for="stSlotDay" class="form-label small fw-semibold mb-1">Gün</label>
+                        <select id="stSlotDay" name="DayOfWeek" class="form-select form-select-sm odys-touch-target">
+                            <option value="@DayOfWeek.Monday">Pazartesi</option>
+                            <option value="@DayOfWeek.Tuesday">Salı</option>
+                            <option value="@DayOfWeek.Wednesday">Çarşamba</option>
+                            <option value="@DayOfWeek.Thursday">Perşembe</option>
+                            <option value="@DayOfWeek.Friday">Cuma</option>
+                            <option value="@DayOfWeek.Saturday">Cumartesi</option>
+                            <option value="@DayOfWeek.Sunday">Pazar</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-sm-3">
+                        <label for="stSlotStart" class="form-label small fw-semibold mb-1">Başlangıç</label>
+                        <input type="time" id="stSlotStart" name="StartLocalTime" value="16:00" class="form-control form-control-sm odys-touch-target" required />
+                    </div>
+                    <div class="col-6 col-sm-3">
+                        <label for="stSlotEnd" class="form-label small fw-semibold mb-1">Bitiş</label>
+                        <input type="time" id="stSlotEnd" name="EndLocalTime" value="19:00" class="form-control form-control-sm odys-touch-target" required />
+                    </div>
+                    <div class="col-12 col-sm-2 d-grid">
+                        <button type="submit" class="btn btn-primary btn-sm odys-touch-target fw-semibold">
+                            + Ekle
+                        </button>
+                    </div>
+                </div>
+            </form>
+
+            <!-- 7 Günlük Liste + Satır İçi Güncelleme / Silme -->
+            <div class="d-flex flex-column gap-2">
+                @foreach (var day in Model.Days)
+                {
+                    <div class="p-3 rounded-3 border @(day.HasAvailability ? "bg-white" : "bg-light-subtle")">
+                        <div class="d-flex flex-column flex-sm-row justify-content-between align-items-start align-items-sm-center gap-2">
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="fw-semibold" style="min-width: 92px;">@day.DayName</span>
+                                @if (day.HasAvailability)
+                                {
+                                    <span class="badge bg-success-subtle text-success-emphasis rounded-pill">Müsait (@day.Slots.Count)</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary-subtle text-secondary-emphasis rounded-pill">Tanımlı değil</span>
+                                }
+                            </div>
+
+                            @if (day.HasAvailability)
+                            {
+                                <form asp-controller="Availability" asp-action="ClearStudentDay" method="post" class="m-0">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="studentId" value="@Model.StudentId" />
+                                    <input type="hidden" name="dayOfWeek" value="@day.DayOfWeek" />
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm py-1 px-2 small">
+                                        Günü Temizle
+                                    </button>
+                                </form>
+                            }
+                        </div>
+
+                        @if (day.Slots.Count > 0)
+                        {
+                            <div class="d-flex flex-column gap-2 mt-2 pt-2 border-top">
+                                @foreach (var slot in day.Slots)
+                                {
+                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-2 rounded-3 bg-light border">
+                                        <form asp-controller="Availability" asp-action="UpdateStudentSlot" method="post" class="d-flex flex-wrap align-items-center gap-2 m-0">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="SlotId" value="@slot.Id" />
+                                            <input type="hidden" name="StudentId" value="@Model.StudentId" />
+                                            <input type="time"
+                                                   name="StartLocalTime"
+                                                   value="@slot.StartLocalTime.ToString("HH:mm")"
+                                                   class="form-control form-control-sm"
+                                                   style="width: 112px;"
+                                                   aria-label="@day.DayName başlangıç saati"
+                                                   required />
+                                            <span class="small text-muted">–</span>
+                                            <input type="time"
+                                                   name="EndLocalTime"
+                                                   value="@slot.EndLocalTime.ToString("HH:mm")"
+                                                   class="form-control form-control-sm"
+                                                   style="width: 112px;"
+                                                   aria-label="@day.DayName bitiş saati"
+                                                   required />
+                                            <button type="submit" class="btn btn-outline-primary btn-sm py-1 px-2 small fw-semibold">
+                                                Güncelle
+                                            </button>
+                                        </form>
+
+                                        <form asp-controller="Availability" asp-action="DeleteStudentSlot" method="post" class="m-0">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="studentId" value="@Model.StudentId" />
+                                            <input type="hidden" name="slotId" value="@slot.Id" />
+                                            <button type="submit" class="btn btn-outline-danger btn-sm py-1 px-2 small">
+                                                Sil
+                                            </button>
+                                        </form>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </section>
+    </div>
+
+    <!-- Sağ Sütun: Haftaya / Tarihe Özel Geçici Müsaitlik Değişiklikleri (FR-056) -->
+    <div class="col-12 col-xl-5">
+        <section class="odys-card p-4">
+            <h2 class="h5 fw-bold mb-1">Tarihe Özel Geçici Değişiklikler</h2>
+            <p class="small text-muted mb-3">
+                Yalnızca belirli bir tarih için öğrencinin müsait olmadığı saatleri kapatabilir veya ek müsait saat tanımlayabilirsiniz.
+            </p>
+
+            <form asp-controller="Availability" asp-action="AddStudentException" method="post" class="p-3 rounded-3 bg-light border mb-3">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="StudentId" value="@Model.StudentId" />
+                <div class="row g-2">
+                    <div class="col-12 col-sm-6">
+                        <label for="stExcDate" class="form-label small fw-semibold mb-1">Tarih</label>
+                        <input type="date"
+                               id="stExcDate"
+                               name="Date"
+                               value="@Model.NewException.Date.ToString("yyyy-MM-dd")"
+                               class="form-control form-control-sm odys-touch-target"
+                               required />
+                    </div>
+                    <div class="col-12 col-sm-6">
+                        <label for="stExcType" class="form-label small fw-semibold mb-1">Durum</label>
+                        <select id="stExcType" name="IsAvailable" class="form-select form-select-sm odys-touch-target">
+                            <option value="false">Müsait Değil</option>
+                            <option value="true">Ek Müsait Saat</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label for="stExcStart" class="form-label small fw-semibold mb-1">Başlangıç (Opsiyonel)</label>
+                        <input type="time" id="stExcStart" name="StartLocalTime" class="form-control form-control-sm odys-touch-target" />
+                    </div>
+                    <div class="col-6">
+                        <label for="stExcEnd" class="form-label small fw-semibold mb-1">Bitiş (Opsiyonel)</label>
+                        <input type="time" id="stExcEnd" name="EndLocalTime" class="form-control form-control-sm odys-touch-target" />
+                    </div>
+                    <div class="col-12">
+                        <label for="stExcReason" class="form-label small fw-semibold mb-1">Açıklama (İsteğe Bağlı)</label>
+                        <input type="text"
+                               id="stExcReason"
+                               name="Reason"
+                               maxlength="300"
+                               placeholder="Örn: Sınav haftası, okul gezisi, ek etüt uygunluğu"
+                               class="form-control form-control-sm" />
+                    </div>
+                    <div class="col-12 d-grid mt-2">
+                        <button type="submit" class="btn btn-outline-primary btn-sm odys-touch-target fw-semibold">
+                            + Geçici Kayıt Ekle
+                        </button>
+                    </div>
+                </div>
+            </form>
+
+            @if (Model.Exceptions.Count == 0)
+            {
+                <div class="text-center text-muted small py-3">
+                    Henüz bu öğrenci için geçici müsaitlik kaydı yok.
+                </div>
+            }
+            else
+            {
+                <div class="d-flex flex-column gap-2">
+                    @foreach (var exc in Model.Exceptions)
+                    {
+                        <div class="p-3 rounded-3 border d-flex justify-content-between align-items-start gap-2">
+                            <div>
+                                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                    <span class="fw-semibold small">@exc.Date.ToString("dd.MM.yyyy")</span>
+                                    <span class="badge rounded-pill @(exc.IsAvailable ? "bg-success-subtle text-success-emphasis" : "bg-danger-subtle text-danger-emphasis")">
+                                        @(exc.IsAvailable ? "Ek Müsaitlik" : (exc.IsFullDay ? "Tüm Gün Müsait Değil" : "Kısmi Müsait Değil"))
+                                    </span>
+                                    <span class="small text-muted">@exc.TimeRangeText</span>
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(exc.Reason))
+                                {
+                                    <div class="small text-muted">@exc.Reason</div>
+                                }
+                            </div>
+                            <form asp-controller="Availability" asp-action="DeleteStudentException" method="post" class="m-0">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="studentId" value="@Model.StudentId" />
+                                <input type="hidden" name="exceptionId" value="@exc.Id" />
+                                <button type="submit" class="btn btn-outline-danger btn-sm py-1 px-2 small">
+                                    Sil
+                                </button>
+                            </form>
+                        </div>
+                    }
+                </div>
+            }
+        </section>
+    </div>
+</div>

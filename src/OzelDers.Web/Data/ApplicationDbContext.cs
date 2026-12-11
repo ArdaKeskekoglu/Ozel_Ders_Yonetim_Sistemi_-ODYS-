@@ -33,6 +33,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<TeacherAvailability> TeacherAvailabilities => Set<TeacherAvailability>();
 
+    public DbSet<StudentAvailability> StudentAvailabilities => Set<StudentAvailability>();
+
     public DbSet<TeacherSetting> TeacherSettings => Set<TeacherSetting>();
 
     public DbSet<AvailabilityException> AvailabilityExceptions => Set<AvailabilityException>();

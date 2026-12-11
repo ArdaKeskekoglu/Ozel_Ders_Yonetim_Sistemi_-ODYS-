@@ -631,6 +631,43 @@ namespace OzelDers.Web.Data.Migrations
                     b.ToTable("Students", (string)null);
                 });
 
+            modelBuilder.Entity("OzelDers.Web.Domain.Entities.StudentAvailability", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DayOfWeek")
+                        .HasColumnType("int");
+
+                    b.Property<TimeOnly>("EndLocalTime")
+                        .HasColumnType("time");
+
+                    b.Property<TimeOnly>("StartLocalTime")
+                        .HasColumnType("time");
+
+                    b.Property<int>("StudentId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StudentId", "DayOfWeek", "StartLocalTime")
+                        .HasDatabaseName("IX_StudentAvailabilities_Student_Day_Start");
+
+                    b.ToTable("StudentAvailabilities", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_StudentAvailabilities_TimeRange", "[EndLocalTime] > [StartLocalTime]");
+                        });
+                });
+
             modelBuilder.Entity("OzelDers.Web.Domain.Entities.StudentSubject", b =>
                 {
                     b.Property<int>("Id")
@@ -959,6 +996,17 @@ namespace OzelDers.Web.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Teacher");
+                });
+
+            modelBuilder.Entity("OzelDers.Web.Domain.Entities.StudentAvailability", b =>
+                {
+                    b.HasOne("OzelDers.Web.Domain.Entities.Student", "Student")
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Student");
                 });
 
             modelBuilder.Entity("OzelDers.Web.Domain.Entities.StudentSubject", b =>
